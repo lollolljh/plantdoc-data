@@ -17,6 +17,12 @@ if any('o' not in r for r in rows.values()):
                     if not r: continue
                     if (r['c'], r['n'], r['d'], r['l']) == (x['CROP_NM'], x[a + '_NM'], (x.get('IMG_SHT_DT') or '')[:10], x.get('IMG_SHT_PLC_NM') or ''): r['o'] = x['SOU_IMG_FILE_NM']
                     else: miss += 1
+import collections
+if rows:
+    K = collections.defaultdict(list); [K[r['y'], r['c'], r['n']].append(r) for r in rows.values()]; L = collections.Counter(r['l'] for r in rows.values())
+    print('통계 종류', len(K), '장소', len(L), '날짜', len({r['d'] for r in rows.values()}), '장소가 하나뿐인 종류', sum(len({r['l'] for r in v}) == 1 for v in K.values()))
+    n = sorted(map(len, K.values())); print('통계 종류별 장수 최소, 중앙, 최대', n[0], n[len(n) // 2], n[-1]); print('통계 많은 장소', L.most_common(12))
+    z = sorted(len({(r['l'], r['d']) for r in v}) for v in K.values()); print('통계 종류별 장소와 날짜 묶음 수 최소, 중앙, 최대', z[0], z[len(z) // 2], z[-1])
 known |= {r['o'] for r in rows.values() if 'o' in r}; print('사진', len(rows), '이름표', len(known), '순서가 달라진 것', miss)
 json.dump(sorted(known), gzip.open(kn, 'wt'), ensure_ascii=False)
 if miss > 500: sys.exit('중단: 목록 순서가 바뀌었습니다')
