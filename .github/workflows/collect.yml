@@ -1,0 +1,26 @@
+name: 농진청 자료 받기
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 18 * * 0'   # 매주 월요일 새벽 3시 23분(한국)
+permissions:
+  contents: write
+concurrency: collect
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: 지난 자료 가져오기
+        run: git fetch --depth 1 origin data && mkdir old && git archive FETCH_HEAD | tar -x -C old || mkdir -p old
+      - name: 새 자료 받기
+        env:
+          NCPMS_KEY: ${{ secrets.NCPMS_KEY }}
+          PSIS_KEY: ${{ secrets.PSIS_KEY }}
+        run: python3 collect.py out old
+      - name: 올리기(data 가지에 최신본만)
+        run: |
+          cd out && git init -q -b data && git config user.name bot && git config user.email bot@users.noreply.github.com
+          git add -A && git commit -qm "자료 $(date -u +%F)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
