@@ -1,9 +1,10 @@
 import json,urllib.request,os,hashlib,collections
 x=json.load(open('d/index.json'));os.makedirs('pics');ty=collections.Counter()
-L=[v[4] for v in x['items'] if v[3] in('고추','벼','콩','사과') and v[4]][:70]
+L=[v[4] for v in x['items'] if v[3]=='고추' and v[4]]
 for c in x['crops']:
-    if c['n'] in('고추','벼'):
-        for d in json.load(open('d/'+c['f']))[:14]: L+=[p['u'] for p in d['pics'][:3]]
+    if c['n']=='고추':
+        for d in json.load(open('d/'+c['f'])):
+            if d['n']=='탄저병': L+=[p['u'] for p in d['pics']]
 sz=[]
 for u in dict.fromkeys(L):
     for s in('https','http'):

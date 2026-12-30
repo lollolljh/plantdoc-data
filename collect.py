@@ -57,12 +57,14 @@ def search(y, field, w):
     return out
 SEC = {'s': [('증상', 'symptoms'), ('발생 환경', 'developmentCondition'), ('전염 경로', 'infectionRoute'), ('방제 방법', 'preventionMethod'), ('친환경 방제', 'biologyPrvnbeMth'), ('화학적 방제', 'chemicalPrvnbeMth'), ('그 밖의 정보', 'etc')],
        'i': [('피해 증상', 'damageInfo'), ('생김새', 'stleInfo'), ('생태', 'ecologyInfo'), ('방제 방법', 'preventMethod'), ('친환경 방제', 'biologyPrvnbeMth'), ('화학적 방제', 'chemicalPrvnbeMth'), ('분포', 'distrbInfo'), ('검역 정보', 'qrantInfo')]}
+MICRO = re.compile('포자|균사|균핵|균총|현미경|입자|자낭|세균|봉입체|배양|병원균|병원체|콜로니|유주자')
 def detail(v):
     s = ncpms(serviceCode='SVC05', sickKey=v['k']) if v['y'] == 's' else ncpms(serviceCode='SVC07', insectKey=v['k'])
     pics, seen = [], set()
     for o in arr(s.get('imageList')) + arr(s.get('spcsPhotoData')) + arr(s.get('virusImgList')):
         u = plain(o.get('image'))
         if re.match(r'https?://', u) and pic(u) and u not in seen: seen.add(u); pics.append(dict(u=u, t=' · '.join(filter(None, [plain(o.get('imageTitle')) or plain(o.get('photoSj')) or plain(o.get('priyClNm'))]))))
+    pics.sort(key=lambda p: bool(MICRO.search(p['t'])))   # 증상 사진을 앞에, 현미경 사진은 뒤에
     path = ', '.join(filter(None, (plain(x.get('virusName')) for x in arr(s.get('virusList'))))) if v['y'] == 's' else ' '.join(filter(None, [plain(s.get('insectGenus')), plain(s.get('insectSpecies'))]))
     return dict(v, n=v['n'] or first(s, 'sickNameKor', 'insectSpeciesKor'), en=plain(s.get('sickNameEng')), path=path, pics=pics, sec=[[t, plain(s.get(f))] for t, f in SEC[v['y']] if plain(s.get(f))])
 def pmap(f, l, what):
