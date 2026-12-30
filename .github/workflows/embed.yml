@@ -1,9 +1,18 @@
 name: 사진 특징 계산
-on: workflow_dispatch      # 사진 대조 학습을 새로 할 때만 직접 실행한다
+on:      # 사진 대조 학습을 새로 할 때만 직접 실행한다
+  workflow_dispatch:
+    inputs: { clean: { description: '임시 가지(tmp)만 지우기', type: boolean, default: false } }
 permissions:
   contents: write
 jobs:
+  clean:
+    if: inputs.clean
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git push origin --delete tmp
   embed:
+    if: ${{ !inputs.clean }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
