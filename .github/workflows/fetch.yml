@@ -1,0 +1,23 @@
+name: 학습용 사진 전체 받기
+on:      # 사진 진단을 새로 학습할 때만 직접 실행한다
+  workflow_dispatch:
+    inputs: { probe: { description: '한 쪽만 받아 속도 재기', type: boolean, default: false } }
+jobs:
+  probe:
+    if: inputs.probe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env: { DATA_KEY: "${{ secrets.DATA_KEY }}" }
+        run: pip install -q pillow && python3 fetch.py out 40 201 1 && du -sh out && nproc
+  get:
+    if: ${{ !inputs.probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy: { fail-fast: false, max-parallel: 10, matrix: { k: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19] } }
+    steps:
+      - uses: actions/checkout@v4
+      - env: { DATA_KEY: "${{ secrets.DATA_KEY }}" }
+        run: pip install -q pillow && python3 fetch.py out ${{ matrix.k }} 20 && tar -cf part-${{ matrix.k }}.tar -C out .
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.k }}", path: "part-${{ matrix.k }}.tar", retention-days: 14, compression-level: 0 }
