@@ -1,10 +1,10 @@
-import urllib.request,re
-for n in ('15180248','15180250'):
-    for u in (f'https://www.data.go.kr/data/{n}/openapi.do',f'https://www.data.go.kr/biz/dcat/metadata/{n}.do'):
-        try: h=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0'}),timeout=40).read().decode('utf8','replace')
-        except Exception as e: print('T',u,type(e).__name__,e);continue
-        print('T',n,len(h))
-        seen=set()
-        for m in re.finditer(r'swagger|"paths"|operationId|pestapi|oprtin|publicDataDetailPk|publicDataPk',h):
-            s=h[max(0,m.start()-60):m.end()+160].replace('\n',' ')
-            if s[:90] not in seen and len(seen)<22: seen.add(s[:90]);print('T   ',re.sub(r'\s+',' ',s))
+import os,urllib.request,urllib.parse,json
+kk=urllib.parse.unquote(os.environ['DATA_KEY'].strip()); hide=lambda s:str(s).replace(kk,'***').replace(urllib.parse.quote(kk,safe=''),'***')
+def g(api,**p):
+    u=f'https://apis.data.go.kr/1390000/{api}?'+urllib.parse.urlencode(dict(serviceKey=kk,**p))
+    try:
+        r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'plantdoc-data'}),timeout=90);return r.status,r.read().decode('utf8','replace')
+    except urllib.error.HTTPError as e: return e.code,e.read().decode('utf8','replace')
+    except Exception as e: return -1,type(e).__name__+' '+str(getattr(e,'reason',''))
+for api,q in (('pestapi_2_1/disease_images',{}),('pestapi_2_1/disease_images',{'CROP_NM':'고추'}),('pestapi_2_2/pest_images',{}),('pestapi_2_5/disease_codes',{})):
+    s,b=g(api,pageNo=1,numOfRows=2,dataType='JSON',**q);print('T',api,q,s,len(b),hide(b)[:2200].replace('\n',' '))
