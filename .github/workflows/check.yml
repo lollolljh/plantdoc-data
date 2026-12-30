@@ -1,23 +1,12 @@
 name: 연결 점검
 on: workflow_dispatch
-permissions: {}
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - env: { NCPMS_KEY: "${{ secrets.NCPMS_KEY }}" }
-        run: |
-          cat > t.py <<'P'
-          import os,urllib.request,urllib.parse,re
-          k=os.environ['NCPMS_KEY']; print('T 키 길이',len(k),'앞뒤빈칸',k!=k.strip(),'영숫자만',bool(re.fullmatch(r'[0-9A-Za-z]+',k)))
-          hide=lambda s:str(s).replace(k,'***').replace(urllib.parse.quote(k),'***')
-          for s in('http','https'):
-            for sv,ty in(('SVC01','AA003'),('SVC01','AA001'),('SVC03','AA003')):
-              u=f'{s}://ncpms.rda.go.kr/npmsAPI/service?'+urllib.parse.urlencode(dict(apiKey=k,serviceCode=sv,serviceType=ty,cropName='벼',displayCount=2,startPoint=1))
-              try:
-                r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'plantdoc-data'}),timeout=30); print('T',s,sv,ty,r.status,r.geturl()[:30],hide(r.read().decode('utf8','replace'))[:900].replace('\n',' '))
-              except Exception as e: print('T',s,sv,ty,type(e).__name__,hide(getattr(e,'reason',e)))
-          P
-          python3 t.py
-          echo "T curl $(curl -s -m 20 -G 'http://ncpms.rda.go.kr/npmsAPI/service' --data-urlencode "apiKey=$NCPMS_KEY" -d 'serviceCode=SVC01&serviceType=AA003&displayCount=1&startPoint=1' -w ' %{http_code} redir=%{redirect_url}' | sed "s/$NCPMS_KEY/***/g" | tr '\n' ' ' | head -c 700)"
+        run: python3 probe.py
