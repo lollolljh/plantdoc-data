@@ -5,7 +5,7 @@ import concurrent.futures as cf, datetime, hashlib, html, json, os, re, sys, tim
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
 NK, PK = os.environ.get('NCPMS_KEY', '').strip(), os.environ.get('PSIS_KEY', '').strip()
-NCPMS = os.environ.get('NCPMS_BASE', 'http://ncpms.rda.go.kr/npmsAPI/service')
+NCPMS = os.environ.get('NCPMS_BASE', 'https://ncpms.rda.go.kr/npmsAPI/service')
 PSIS = os.environ.get('PSIS_BASE', 'https://psis.rda.go.kr/openApi/service.do')
 OUT, OLD = Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else None
 MIN = int(os.environ.get('MIN_ITEMS', 300))
@@ -13,10 +13,10 @@ class Stop(Exception): pass
 
 def get(base, params):
     url = base + '?' + urllib.parse.urlencode(params); why = ''
-    for i in range(4):
+    for i in range(7):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'plantdoc-data'}), timeout=40) as r: return r.read()
-        except Exception as e: why = type(e).__name__; time.sleep(2 ** i)
+        except Exception as e: why = type(e).__name__ + '/' + type(getattr(e, 'reason', e)).__name__; time.sleep(min(2 ** i, 40))
     raise Stop('서버 연결 실패: ' + why)
 def plain(s):
     if s is None or isinstance(s, (dict, list)): return ''
@@ -38,15 +38,22 @@ def ncpms(**p):
 
 KW = {'s': '병 무늬 썩음 마름 곰팡이 바이러스 녹 탄저 역병 흰가루 노균 시들음 궤양 더뎅이 모자이크 위축 선충 가 나 다 라 마 바 사 아 자 차 카 타 파 하', 'i': '진딧물 응애 총채 나방 바구미 노린재 깍지벌레 파리 딱정벌레 매미충 멸구 하늘소 벌레 나비 잎벌레 좀 달팽이 선충 가 나 다 라 마 바 사 아 자 차 카 타 파 하'}
 CROPS = '벼 보리 밀 귀리 호밀 콩 팥 녹두 강낭콩 완두 동부 땅콩 옥수수 수수 조 기장 메밀 율무 감자 고구마 고추 피망 파프리카 토마토 가지 오이 호박 참외 수박 멜론 딸기 배추 양배추 무 상추 시금치 쑥갓 갓 근대 아욱 파 쪽파 양파 마늘 부추 생강 당근 우엉 연근 토란 마 브로콜리 케일 셀러리 미나리 아스파라거스 사과 배 복숭아 포도 감 감귤 자두 매실 살구 체리 앵두 대추 밤 호두 참다래 유자 무화과 블루베리 복분자 석류 비파 모과 국화 장미 카네이션 백합 튤립 거베라 안개꽃 글라디올러스 선인장 심비디움 팔레놉시스 수국 철쭉 동백나무 포인세티아 무궁화 잔디 참깨 들깨 유채 인삼 당귀 황기 작약 도라지 더덕 지황 천궁 구기자 감초 오미자 산수유 강황 담배 차 뽕나무 느타리버섯 표고버섯 양송이버섯'.split()
+ALIAS = {'논벼': '벼'}                       # 농가가 쓰는 이름으로 보인다
+CODES = {}                                  # 작물명 -> 농진청 작물코드(분류에 쓴다)
+def pic(u): return '' if 'noImg' in u else u
 def search(y, field, w):
-    out = {}
-    for st in range(1, 501, 50):
-        s = ncpms(serviceCode='SVC01' if y == 's' else 'SVC03', displayCount=50, startPoint=st, **{field: w}); l = arr(s.get('list')); n = len(out)
+    out, st, total = {}, 1, 1
+    while st <= total and st < 5000:
+        s = ncpms(serviceCode='SVC01' if y == 's' else 'SVC03', displayCount=50, startPoint=st, **{field: w}); l = arr(s.get('list'))
+        total = int(plain(s.get('totalCount')) or 0)
         for o in l:
             k = first(o, 'sickKey' if y == 's' else 'insectKey')
             nm = first(o, 'sickNameKor') if y == 's' else first(o, 'insectKorName', 'insectSpeciesKor', 'insectKorNm')
-            if k: out[y + k] = dict(y=y, k=k, n=nm, c=first(o, 'cropName') or '기타', th=first(o, 'thumbImg', 'oriImg'))
-        if len(out) == n or len(l) < 50: break
+            c = first(o, 'cropName') or '기타'; c = ALIAS.get(c, c)
+            if o.get('cropCode'): CODES.setdefault(c, plain(o['cropCode']))
+            if k: out[y + k] = dict(y=y, k=k, n=nm, c=c, th=pic(first(o, 'thumbImg')) or pic(first(o, 'oriImg')))
+        if not l: break
+        st += len(l)
     return out
 SEC = {'s': [('증상', 'symptoms'), ('발생 환경', 'developmentCondition'), ('전염 경로', 'infectionRoute'), ('방제 방법', 'preventionMethod'), ('친환경 방제', 'biologyPrvnbeMth'), ('화학적 방제', 'chemicalPrvnbeMth'), ('그 밖의 정보', 'etc')],
        'i': [('피해 증상', 'damageInfo'), ('생김새', 'stleInfo'), ('생태', 'ecologyInfo'), ('방제 방법', 'preventMethod'), ('친환경 방제', 'biologyPrvnbeMth'), ('화학적 방제', 'chemicalPrvnbeMth'), ('분포', 'distrbInfo'), ('검역 정보', 'qrantInfo')]}
@@ -55,7 +62,7 @@ def detail(v):
     pics, seen = [], set()
     for o in arr(s.get('imageList')) + arr(s.get('spcsPhotoData')) + arr(s.get('virusImgList')):
         u = plain(o.get('image'))
-        if re.match(r'https?://', u) and u not in seen: seen.add(u); pics.append(dict(u=u, t=' · '.join(filter(None, [plain(o.get('iemSpchcknNm')), plain(o.get('imageTitle'))]))))
+        if re.match(r'https?://', u) and pic(u) and u not in seen: seen.add(u); pics.append(dict(u=u, t=' · '.join(filter(None, [plain(o.get('imageTitle')) or plain(o.get('photoSj')) or plain(o.get('priyClNm'))]))))
     path = ', '.join(filter(None, (plain(x.get('virusName')) for x in arr(s.get('virusList'))))) if v['y'] == 's' else ' '.join(filter(None, [plain(s.get('insectGenus')), plain(s.get('insectSpecies'))]))
     return dict(v, n=v['n'] or first(s, 'sickNameKor', 'insectSpeciesKor'), en=plain(s.get('sickNameEng')), path=path, pics=pics, sec=[[t, plain(s.get(f))] for t, f in SEC[v['y']] if plain(s.get(f))])
 def pmap(f, l, what):
@@ -91,7 +98,7 @@ def main():
     ncpms(serviceCode='SVC01', cropName='벼', displayCount=1, startPoint=1)   # 키 확인
     NM = {'s': 'sickNameKor', 'i': 'insectKorName'}
     for d in pmap(lambda a: search(a[0], NM[a[0]], a[1]), [(y, w) for y in 'si' for w in KW[y].split()], '이름 검색'): allv.update(d)
-    crops = sorted(set(CROPS) | {v['c'] for v in allv.values()})
+    crops = sorted(set(CROPS) - set(ALIAS.values()) | set(ALIAS) | {next((a for a, b in ALIAS.items() if b == v['c']), v['c']) for v in allv.values()})
     for d in pmap(lambda a: search(a[0], 'cropName', a[1]), [(y, c) for y in 'si' for c in crops], '작물 검색'): allv.update(d)
     n = len(allv); print('도감 항목', n)
     if n < MIN or old and n < len(old['items']) * .9: raise Stop(f'항목 수({n})가 비정상적으로 적어 올리지 않습니다')
@@ -99,7 +106,7 @@ def main():
     if not any(d['sec'] for d in det): raise Stop('상세 내용이 비어 있습니다')
     by = {}
     for d in sorted(det, key=lambda d: (d['n'], d['k'])): by.setdefault(d['c'], []).append(d)
-    idx = dict(v=1, t=today, crops=[write('c', c, l) | dict(s=sum(d['y'] == 's' for d in l), i=sum(d['y'] == 'i' for d in l)) for c, l in sorted(by.items())],
+    idx = dict(v=1, t=today, crops=[write('c', c, l) | dict(s=sum(d['y'] == 's' for d in l), i=sum(d['y'] == 'i' for d in l), g=CODES.get(c, '')[:2]) for c, l in sorted(by.items())],
                items=[[d['y'], d['k'], d['n'], d['c'], d['th'] or (d['pics'][0]['u'] if d['pics'] else '')] for l in by.values() for d in l], pt='', p=[])
     try:
         if not PK: raise Stop('PSIS_KEY 비밀값이 없습니다')
@@ -121,6 +128,8 @@ def main():
             for p in old['p']: (OUT / p['f']).write_bytes((OLD / p['f']).read_bytes())
             idx['p'], idx['pt'] = old['p'], old['pt']
     (OUT / 'index.json').write_text(json.dumps(idx, ensure_ascii=False, separators=(',', ':')))
+    print('작물:', ' '.join(f"{c['n']}[{CODES.get(c['n'], '')}]{c['s']}/{c['i']}" for c in idx['crops']))
+    print('사진 없는 항목', sum(not x[4] for x in idx['items']), '상세 빈 항목', sum(not d['sec'] for d in det))
     print('완료:', len(by), '작물,', len(det), '항목, 농약 작물', len(idx['p']))
 if __name__ == '__main__':
     try: main()

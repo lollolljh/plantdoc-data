@@ -9,4 +9,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - env: { NCPMS_KEY: "${{ secrets.NCPMS_KEY }}" }
-        run: python3 probe.py
+        run: git fetch -q --depth 1 origin data && mkdir d && git archive FETCH_HEAD | tar -x -C d && python3 probe.py
