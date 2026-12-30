@@ -21,3 +21,14 @@ jobs:
         run: pip install -q pillow && python3 fetch.py out ${{ matrix.k }} 20 && tar -cf part-${{ matrix.k }}.tar -C out .
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.k }}", path: "part-${{ matrix.k }}.tar", retention-days: 14, compression-level: 0 }
+  doc:
+    if: ${{ !inputs.probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q pillow numpy && git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" d
+          python3 docfetch.py d out && tar -cf doc.tar -C out .
+      - uses: actions/upload-artifact@v4
+        with: { name: doc, path: doc.tar, retention-days: 14, compression-level: 0 }

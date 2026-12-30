@@ -6,7 +6,7 @@ from PIL import Image, ImageFile, ImageOps
 Image.MAX_IMAGE_PIXELS = None; ImageFile.LOAD_TRUNCATED_IMAGES = True
 K = urllib.parse.unquote(os.environ.get('DATA_KEY', '').strip()); OUT = Path(sys.argv[1]); ME, OF = int(sys.argv[2]), int(sys.argv[3]); LIM = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 if not K: sys.exit('중단: DATA_KEY 비밀값이 없습니다')
-P, TH = 500, 12
+P, TH = 500, 16
 def fetch(u, tries, wait):
     for i in range(tries):
         try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'plantdoc-data'}), timeout=90).read()
