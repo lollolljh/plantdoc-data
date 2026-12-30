@@ -18,7 +18,9 @@ jobs:
         env:
           NCPMS_KEY: ${{ secrets.NCPMS_KEY }}
           PSIS_KEY: ${{ secrets.PSIS_KEY }}
-        run: python3 collect.py out old
+        run: |
+          curl -sfL -o photos.json https://raw.githubusercontent.com/lollolljh/plantdoc-data/photos/photos.json || true
+          python3 collect.py out old
       - name: 올리기(data 가지에 최신본만)
         run: |
           cd out && git init -q -b data && git config user.name bot && git config user.email bot@users.noreply.github.com

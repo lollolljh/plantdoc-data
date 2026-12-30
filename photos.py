@@ -9,9 +9,9 @@ if not K: sys.exit('중단: DATA_KEY 비밀값이 없습니다')
 def fetch(u, tries=6):
     for i in range(tries):
         try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'plantdoc-data'}), timeout=120).read()
-        except Exception as e: err = type(e).__name__; time.sleep(2 * 2 ** i)
+        except Exception as e: err = type(e).__name__; time.sleep(min(2 * 2 ** i, 40))
     raise RuntimeError(err)
-def api(p, **q): return json.loads(fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q))))['response']['body']
+def api(p, **q): return json.loads(fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q)), 12))['response']['body']
 def choose(rows):
     """부위·발육단계별로 돌아가며, 촬영일과 장소가 겹치지 않게 후보를 고른다."""
     g = collections.defaultdict(list)
@@ -38,10 +38,14 @@ def grab(r):
     except Exception: return None
 def main():
     G = collections.defaultdict(list)
-    with cf.ThreadPoolExecutor(8) as ex:
+    with cf.ThreadPoolExecutor(6) as ex:
         for y, p, a in (('s', 'pestapi_2_1/disease_images', 'CROP_DSS'), ('i', 'pestapi_2_2/pest_images', 'CROP_PEST')):
             n = api(p, pageNo=1, numOfRows=1)['totalCount']
-            for b in ex.map(lambda i: api(p, pageNo=i, numOfRows=500), range(1, (n + 499) // 500 + 1)):
+            def page(i):
+                try: return api(p, pageNo=i, numOfRows=500)
+                except Exception as e: print('빠진 쪽', y, i, e, flush=True); return dict(items=dict(item=[]))
+            for i, b in enumerate(ex.map(page, range(1, (n + 499) // 500 + 1)), 1):
+                if i % 20 == 0: print('목록', y, i, flush=True)
                 for r in b['items']['item']:
                     r['cap'] = ', '.join(x for x in (r.get('CROP_PEST_STTS_GROUP_NM'), r.get(a + '_OCRN_REGN_NM')) if x and x != '-')
                     G[y, r['CROP_NM'], r[a + '_NM']].append(r)

@@ -67,6 +67,43 @@ def detail(v):
     pics.sort(key=lambda p: bool(MICRO.search(p['t'])))   # 증상 사진을 앞에, 현미경 사진은 뒤에
     path = ', '.join(filter(None, (plain(x.get('virusName')) for x in arr(s.get('virusList'))))) if v['y'] == 's' else ' '.join(filter(None, [plain(s.get('insectGenus')), plain(s.get('insectSpecies'))]))
     return dict(v, n=v['n'] or first(s, 'sickNameKor', 'insectSpeciesKor'), en=plain(s.get('sickNameEng')), path=path, pics=pics, sec=[[t, plain(s.get(f))] for t, f in SEC[v['y']] if plain(s.get(f))])
+# ── 농진청 '농작물 병해충 이미지' 사진(photos 가지) 합치기 ──
+PHOTO_URL = 'https://raw.githubusercontent.com/lollolljh/plantdoc-data/photos/'
+PCROP = {'단고추': '파프리카', '석류': '석류나무'}
+# 이름 표기만 다르고 같은 것이 확실한 병만 잇는다(작물, 사진 자료 이름) -> 도감 이름
+PNAME = {('감', '모무늬병'): '모무늬낙엽병', ('고구마', '고구마모틀바이러스'): '모틀병', ('고구마', '고구마잎말림바이러스'): '잎말림병',
+ ('고추', '토마토반점위조바이러스'): '토마토반점위조바이러스(TSWV)', ('고추', '흰별무늬병'): '점무늬병, 흰별무늬병',
+ ('멜론', '멜론괴저반점바이러스'): '괴저반점바이러스병', ('멜론', '박과진딧물매개황화바이러스'): '진딧물매개황화바이러스',
+ ('무', '뿌리혹병'): '뿌리혹병, 무사마귀병', ('배추', '뿌리혹병'): '뿌리혹병, 무사마귀병', ('배추', '순무황화모자이크바이러스'): '순무황화모자이크바이러스병',
+ ('복숭아', '세균구멍병(검은점무늬병)'): '세균구멍병', ('자두', '세균구멍병(검은점무늬병)'): '세균구멍병', ('콩', '콩황화모틀바이러스'): '콩황화모틀모자이크바이러스',
+ ('토마토', '토마토반점위조바이러스'): '반점위조바이러스', ('토마토', '토마토황화잎말림바이러스'): '황화잎말림바이러스'}
+def add_photos(det, L):
+    sq = lambda t: re.sub(r'\s', '', t); bc = lambda c: re.sub(r'\(.*|\s.*', '', c)
+    by, bug = {}, {}
+    for d in det:
+        by.setdefault((d['y'], bc(d['c']), sq(d['n'])), []).append(d)
+        if d['y'] == 'i': bug.setdefault(sq(d['n']), []).append(d)
+    full = {bc(d['c']): d['c'] for d in det}; same = new = 0
+    for x in L:
+        y, c, n = x['y'], PCROP.get(x['c'], x['c']), x['n']
+        if n == '박과진딧물매개황화바이러스': y = 's'          # 원자료에서 해충 쪽에도 들어 있는 바이러스병
+        n = PNAME.get((c, n), n); ph = [dict(u=PHOTO_URL + f, t=t, f=1) for f, t in x['l']]
+        if c == '전체작물': T = bug.get(sq(n), [])             # 작물 구분 없이 찍은 해충 사진
+        else: T = by.get((y, c, sq(n)), [])
+        for d in T:
+            have = {p['u'] for p in d['pics']}; ad = [p for p in ph if p['u'] not in have]
+            a = [p for p in d['pics'] if not MICRO.search(p['t'])]; b = [p for p in d['pics'] if MICRO.search(p['t'])]
+            d['pics'] = a[:3] + ad + a[3:] + b; same += 1
+        if T or c == '전체작물': continue
+        d = dict(y=y, k='N' + hashlib.sha1(f'{y}|{c}|{n}'.encode()).hexdigest()[:10], n=n, c=full.get(c, c), th='', en='', path='', pics=ph, sec=[], new=1)
+        o = [e for e in bug.get(sq(n), []) if not e.get('new')] if y == 'i' else []
+        if o:      # 같은 해충이면 생김새와 생태만 빌려 온다(피해와 방제는 작물마다 달라 옮기지 않는다)
+            e = max(o, key=lambda e: sum(len(v) for t, v in e['sec'] if t in ('생김새', '생태')))
+            d['sec'] = [v for v in e['sec'] if v[0] in ('생김새', '생태')]; d['path'] = e['path']
+            if d['sec']: d['src'] = e['c']
+        if c not in full: CODES.setdefault(c, 'VC')
+        det.append(d); by.setdefault((y, c, sq(n)), []).append(d); new += 1
+    print('사진 자료: 이어 붙인 항목', same, '새 항목', new); return det
 # 같은 균의 옛 이름과 새 이름(도열병균)
 SYN = {'pyricularia oryzae': 'magnaporthe oryzae', 'pyricularia grisea': 'magnaporthe oryzae', 'magnaporthe grisea': 'magnaporthe oryzae'}
 def species(p):
@@ -133,9 +170,11 @@ def main():
     crops = sorted(set(CROPS) - set(ALIAS.values()) | set(ALIAS) | {next((a for a, b in ALIAS.items() if b == v['c']), v['c']) for v in allv.values()})
     for d in pmap(lambda a: search(a[0], 'cropName', a[1]), [(y, c) for y in 'si' for c in crops], '작물 검색'): allv.update(d)
     n = len(allv); print('도감 항목', n)
-    if n < MIN or old and n < len(old['items']) * .9: raise Stop(f'항목 수({n})가 비정상적으로 적어 올리지 않습니다')
+    if n < MIN or old and n < sum(not v[1].startswith('N') for v in old['items']) * .9: raise Stop(f'항목 수({n})가 비정상적으로 적어 올리지 않습니다')
     det = pmap(detail, list(allv.values()), '상세')
     if not any(d['sec'] for d in det): raise Stop('상세 내용이 비어 있습니다')
+    pf = Path(os.environ.get('PHOTOS', 'photos.json'))
+    if pf.exists(): add_photos(det, json.loads(pf.read_text()))
     add_refs(det)
     by = {}
     for d in sorted(det, key=lambda d: (d['n'], d['k'])): by.setdefault(d['c'], []).append(d)
