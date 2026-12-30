@@ -9,4 +9,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - env: { DATA_KEY: "${{ secrets.DATA_KEY }}" }
-        run: python3 probe.py
+        run: pip install -q pillow && python3 probe.py
