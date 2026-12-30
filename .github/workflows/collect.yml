@@ -1,6 +1,7 @@
 name: 농진청 자료 받기
 on:
   workflow_dispatch:
+  workflow_call:
   schedule:
     - cron: '23 18 * * 0'   # 매주 월요일 새벽 3시 23분(한국)
 permissions:

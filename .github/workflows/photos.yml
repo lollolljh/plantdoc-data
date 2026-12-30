@@ -1,5 +1,7 @@
 name: 병해충 사진 받기
-on: workflow_dispatch      # 원본이 바뀌었을 때만 직접 실행한다
+on:      # 원본이 바뀌었을 때만 실행한다(update.yml이 부른다)
+  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: write
 concurrency: photos

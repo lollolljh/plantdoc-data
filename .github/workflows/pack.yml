@@ -1,0 +1,20 @@
+name: 받은 사진 보관하기
+on:      # '학습용 사진 전체 받기'를 마친 뒤 한 번만 직접 실행한다
+  workflow_dispatch:
+    inputs: { run: { required: true, type: string } }
+permissions: { contents: write, actions: read }
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "part-*", path: dl, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - env: { DATA_KEY: "${{ secrets.DATA_KEY }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install -q pillow; mkdir up m; mv dl/*/*.tar up/
+          for t in up/*.tar; do n=$(basename $t .tar); mkdir m/$n; tar -xf $t -C m/$n ./meta.jsonl; done
+          python3 pack.py m known.json.gz
+          gh release view photos-v1 >/dev/null 2>&1 || gh release create photos-v1 --title "학습용 사진" --notes "농촌진흥청 '농작물 병해충 이미지 및 AI 학습데이터'(공공데이터포털, 공공누리 제1유형: 출처표시)를 짧은 변 256픽셀로 줄인 것입니다."
+          gh release upload photos-v1 up/*.tar known.json.gz --clobber
