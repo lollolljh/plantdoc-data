@@ -1,0 +1,17 @@
+name: 사진 특징 계산
+on: workflow_dispatch      # 사진 대조 학습을 새로 할 때만 직접 실행한다
+permissions:
+  contents: write
+jobs:
+  embed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q keras h5py pillow numpy
+          git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" d && git clone -q --depth 1 -b photos "https://github.com/${{ github.repository }}.git" ph
+          python3 embed.py d ph out
+      - run: |
+          cd out && git init -q -b tmp && git config user.name bot && git config user.email bot@users.noreply.github.com && git add -A && git commit -qm "특징값"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" tmp
