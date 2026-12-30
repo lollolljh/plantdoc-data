@@ -77,6 +77,8 @@ PNAME = {('감', '모무늬병'): '모무늬낙엽병', ('고구마', '고구마
  ('무', '뿌리혹병'): '뿌리혹병, 무사마귀병', ('배추', '뿌리혹병'): '뿌리혹병, 무사마귀병', ('배추', '순무황화모자이크바이러스'): '순무황화모자이크바이러스병',
  ('복숭아', '세균구멍병(검은점무늬병)'): '세균구멍병', ('자두', '세균구멍병(검은점무늬병)'): '세균구멍병', ('콩', '콩황화모틀바이러스'): '콩황화모틀모자이크바이러스',
  ('토마토', '토마토반점위조바이러스'): '반점위조바이러스', ('토마토', '토마토황화잎말림바이러스'): '황화잎말림바이러스'}
+# 눈으로 확인해 뺀 사진(다른 작물이거나 증상이 보이지 않음)
+PSKIP = {'p/e072c5269e5122.jpg', 'p/d7d8e5c77c4001.jpg', 'p/8e3f921d57ac0b.jpg', 'p/0bb6b03a50329b.jpg'}
 def add_photos(det, L):
     sq = lambda t: re.sub(r'\s', '', t); bc = lambda c: re.sub(r'\(.*|\s.*', '', c)
     by, bug = {}, {}
@@ -87,7 +89,8 @@ def add_photos(det, L):
     for x in L:
         y, c, n = x['y'], PCROP.get(x['c'], x['c']), x['n']
         if n == '박과진딧물매개황화바이러스': y = 's'          # 원자료에서 해충 쪽에도 들어 있는 바이러스병
-        n = PNAME.get((c, n), n); ph = [dict(u=PHOTO_URL + f, t=t, f=1) for f, t in x['l']]
+        n = PNAME.get((c, n), n); # 원자료의 발생 부위는 틀린 것이 있어 쓰지 않고, 해충의 발육단계만 적는다
+        ph = [dict(u=PHOTO_URL + f, t=t.split(', ')[0] if y == 'i' and re.match('성충|유충|알|번데기|피해|약충', t) else '', f=1) for f, t in x['l'] if f not in PSKIP]
         if c == '전체작물': T = bug.get(sq(n), [])             # 작물 구분 없이 찍은 해충 사진
         else: T = by.get((y, c, sq(n)), [])
         for d in T:
