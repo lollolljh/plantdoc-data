@@ -67,6 +67,36 @@ def detail(v):
     pics.sort(key=lambda p: bool(MICRO.search(p['t'])))   # 증상 사진을 앞에, 현미경 사진은 뒤에
     path = ', '.join(filter(None, (plain(x.get('virusName')) for x in arr(s.get('virusList'))))) if v['y'] == 's' else ' '.join(filter(None, [plain(s.get('insectGenus')), plain(s.get('insectSpecies'))]))
     return dict(v, n=v['n'] or first(s, 'sickNameKor', 'insectSpeciesKor'), en=plain(s.get('sickNameEng')), path=path, pics=pics, sec=[[t, plain(s.get(f))] for t, f in SEC[v['y']] if plain(s.get(f))])
+# 같은 균의 옛 이름과 새 이름(도열병균)
+SYN = {'pyricularia oryzae': 'magnaporthe oryzae', 'pyricularia grisea': 'magnaporthe oryzae', 'magnaporthe grisea': 'magnaporthe oryzae'}
+def species(p):
+    """병원체 글에서 종까지 적힌 이름만 뽑는다(sp./spp. 처럼 종을 모르는 것은 뺀다)."""
+    out = set()
+    for x in re.split(r',|;|/', re.sub(r'\(.*?\)', '', p)):
+        w = x.strip().split()
+        if re.search('virus|viroid', x, re.I): out.add(re.sub(r'[^a-z ]', '', x.lower()).strip())
+        elif len(w) > 1 and re.fullmatch('[A-Z][a-z]+', w[0]) and re.fullmatch('[a-z-]{4,}', w[1]): out.add(f'{w[0]} {w[1]}'.lower())
+    return {SYN.get(o, o) for o in out if len(o) > 8}
+def add_refs(det):
+    """사진이 3장 미만인 병에 '같은 병원균 + 같은(또는 포함하는) 병 이름'인 다른 항목의 사진을 참고용으로 붙인다."""
+    nm = lambda d: re.sub(r'\(.*?\)|\s', '', d['n']).split(',')[0]
+    by = {}
+    for d in det:
+        d.pop('rp', None)
+        if d['y'] == 's':
+            for x in species(d['path']): by.setdefault(x, []).append(d)
+    for d in det:
+        if d['y'] != 's' or len(d['pics']) >= 3: continue
+        g, a = CODES.get(d['c'], ''), nm(d); c = {}
+        for x in species(d['path']):
+            for e in by[x]:
+                b = nm(e)
+                if e is d or not (a == b or len(a) > 2 and a in b or len(b) > 2 and b in a): continue
+                p = [q for q in e['pics'] if not MICRO.search(q['t'])]
+                if p: c[e['k']] = (-len(os.path.commonprefix([g, CODES.get(e['c'], '-')])), a != b, -len(p), e['k'], e, p)
+        r = [dict(u=q['u'], c=e['c'], n=e['n']) for *_, e, p in sorted(c.values(), key=lambda z: z[:4])[:3] for q in p[:3]]
+        if r: d['rp'] = r
+    return det
 def pmap(f, l, what):
     ok, bad = [], []
     with cf.ThreadPoolExecutor(4) as ex:
@@ -106,10 +136,11 @@ def main():
     if n < MIN or old and n < len(old['items']) * .9: raise Stop(f'항목 수({n})가 비정상적으로 적어 올리지 않습니다')
     det = pmap(detail, list(allv.values()), '상세')
     if not any(d['sec'] for d in det): raise Stop('상세 내용이 비어 있습니다')
+    add_refs(det)
     by = {}
     for d in sorted(det, key=lambda d: (d['n'], d['k'])): by.setdefault(d['c'], []).append(d)
     idx = dict(v=1, t=today, crops=[write('c', c, l) | dict(s=sum(d['y'] == 's' for d in l), i=sum(d['y'] == 'i' for d in l), g=CODES.get(c, '')[:2]) for c, l in sorted(by.items())],
-               items=[[d['y'], d['k'], d['n'], d['c'], d['th'] or (d['pics'][0]['u'] if d['pics'] else '')] for l in by.values() for d in l], pt='', p=[])
+               items=[[d['y'], d['k'], d['n'], d['c'], d['th'] or (d['pics'][0]['u'] if d['pics'] else d['rp'][0]['u'] if d.get('rp') else ''), int(not d['pics'] and bool(d.get('rp')))] for l in by.values() for d in l], pt='', p=[])
     try:
         if not PK: raise Stop('PSIS_KEY 비밀값이 없습니다')
         rows, seen, st, new = {}, set(), 1, 1
