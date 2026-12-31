@@ -26,7 +26,7 @@ def rk(P): return np.array([1 + int((z > z[y].max()).sum()) for z, y in P])
 def both(d):
     a = [np.mean(rk([(z + d * bare[np.where(crop == crop[y])[0]], q) for (y, _), (z, q) in zip(G, P)]) == 1) for G, P in PP]; return float(np.average(a, weights=WT[:len(a)])), [round(100 * float(x), 1) for x in a]
 WT = [.7, .3]      # 실제로 찍히는 것은 현장 사진이 많은 주요 병해충이 더 많다고 본다
-PP = [(g, prep(g)) for g in (groups('place', 1), groups('new', 1)) if len(g) > 30]; D = np.arange(-1, 6.1, .25); V = [both(d) for d in D]; dl = float(D[int(np.argmax([v[0] for v in V]))]) if len(PP) == 2 else 0.
+PP = [(g, prep(g)) for g in (groups('place', 1), groups('new', 1)) if len(g) > 30]; D = np.arange(-4, 6.1, .25); V = [both(d) for d in D]; dl = float(D[int(np.argmax([v[0] for v in V]))]) if len(PP) == 2 else 0.
 print('더할 값', dl, '더하기 전후(처음 보는 장소, 현장 사진 없던 병해충)', V[int(np.argmin(abs(D)))][1] if PP else '', both(dl)[1] if PP else ''); Z = Z + (dl * bare).astype('f4')
 m, Ts, tab = {}, [], {}
 for n in (1, 2, 3, 4):
