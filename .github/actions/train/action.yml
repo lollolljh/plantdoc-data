@@ -1,5 +1,5 @@
 name: 학습 한 토막
-inputs: { opt: { default: 'mask,bn,cut' }, rel: { default: 'false' }, mode: { required: true }, stage: { required: true }, run: { required: true }, total: { required: true }, token: { required: true } }
+inputs: { opt: { default: 'base' }, rel: { default: 'false' }, mode: { required: true }, stage: { required: true }, run: { required: true }, total: { required: true }, token: { required: true } }
 runs:
   using: composite
   steps:

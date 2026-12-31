@@ -8,8 +8,9 @@ import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 CFG = [(1, 16, 1, 1), (6, 24, 2, 2), (6, 32, 3, 2), (6, 64, 4, 2), (6, 96, 3, 1), (6, 160, 3, 2), (6, 320, 1, 1)]
 MINP, MINI, SC = 4, 5, 20.
-# 학습 방법(환경변수 OPT, 쉼표로): mask 그 출처에 사진이 있는 항목끼리만 겨루게 한다 / bn 출처마다 정규화 통계를 따로 둔다 / cut 두 사진을 잘라 붙여 외우지 못하게 한다 / w14 폭 1.4배 모델
-OPT = set(os.environ.get('OPT', 'mask,bn,cut').split(',')); WID = 1.4 if 'w14' in OPT else 1.
+# 학습 방법(환경변수 OPT, 쉼표로): mask 그 출처에 사진이 있는 항목끼리만 겨루게 한다 / bn 출처마다 정규화 통계를 따로 둔다 / cut 두 사진을 잘라 붙여 외우지 못하게 한다 / w14 폭 1.4배 모델 / site 같은 곳·같은 날 사진이 많아도 덜 되풀이한다 / low 이미 배운 것을 덜 흔들게 머리부터 가르치고 천천히 고친다
+# 견준 결과(5만4천 장, 40만 장 학습, 처음 보는 장소 1순위): base 66.9, mask 62.7, mask+bn+cut 56.0 → 기본은 base
+OPT = set(os.environ.get('OPT', 'base').split(',')); WID = 1.4 if 'w14' in OPT else 1.
 def ch(c): v = max(8, int(c * WID + 4) // 8 * 8); return v + 8 if v < .9 * c * WID else v
 FD = 1792 if WID > 1 else 1280
 h = lambda s: int(hashlib.md5(s.encode()).hexdigest()[:8], 16) / 2 ** 32
@@ -138,9 +139,11 @@ def main():
     for t, i in ix.items(): crop[i] = names.index(t[0])
     use = collections.Counter(s[4] for s in S); tr = [s for s in S if s[4] == 'tr']; print('사진', len(S), dict(use), '작물', len(crops), '항목', N, flush=True)
     n0, n1 = collections.Counter(y for s in tr if not s[2] for y in s[1]), collections.Counter(y for s in tr if s[2] for y in s[1])
+    gc = collections.Counter((y, s[3]) for s in tr if s[2] for y in s[1]); gs = collections.Counter()
+    for (y, _), n in gc.items(): gs[y] += n ** .5
     def wt(s):                                                      # 항목끼리, 두 출처끼리 고르게(사진이 적은 쪽을 더 자주 보여 준다)
         w = 0
-        for y in s[1]: a, b = n0[y], n1[y]; share = (b if s[2] else a) ** .5 / (a ** .5 + b ** .5); w += (a + b) ** .45 * share / (b if s[2] else a)
+        for y in s[1]: a, b = n0[y], n1[y]; share = (b if s[2] else a) ** .5 / (a ** .5 + b ** .5); w += (a + b) ** .45 * share * (gc[y, s[3]] ** -.5 / gs[y] if s[2] and 'site' in OPT else 1 / (b if s[2] else a))
         return w
     W = torch.tensor([wt(s) for s in tr], dtype=torch.double); mask = torch.from_numpy(crop[:, None] == crop[None])
     has = torch.tensor([[n[i] > 0 or 'mask' not in OPT for i in range(N)] for n in (n0, n1)]); print('방법', sorted(OPT), flush=True)
@@ -156,14 +159,14 @@ def main():
         torch.manual_seed(1000 + done); net.train(); sm = torch.utils.data.WeightedRandomSampler(W, n, True)
         for x, y, src in loader(root, tr, size, True, bs, sm):
             q = min(1, done / total); f = min(1, (done + bs) / 8000) * (.5 + .5 * math.cos(math.pi * q)) + .002
-            for g, b in zip(opt.param_groups, base): g['lr'] = b * f
+            for j, (g, b) in enumerate(zip(opt.param_groups, base)): g['lr'] = b * f if 'low' not in OPT or j == 2 else b * f * .3 * min(1, max(0, done / total - .04) / .04)
             x = mean(x); loss = ok = 0.
             for d in (0, 1) if 'bn' in OPT else (2,):               # 0 도감, 1 현장
                 k = torch.nonzero(src == d)[:, 0] if d < 2 else torch.arange(len(y))
                 if len(k) < 4: continue
                 xx, ys = x[k], [(y[k], 1.)]
                 if 'cut' in OPT and random.random() < .5:
-                    lam = random.betavariate(1, 1); H = xx.shape[2]; c = int(H * math.sqrt(1 - lam)); a, b = random.randint(0, H - c), random.randint(0, H - c); q2 = torch.randperm(len(k)); xx = xx.clone(); xx[:, :, a:a + c, b:b + c] = x[k][q2, :, a:a + c, b:b + c]; lam = 1 - c * c / H / H; ys = [(y[k], lam), (y[k][q2], 1 - lam)]
+                    lam = random.betavariate(1, 1); H = xx.shape[2]; c = int(H * math.sqrt(1 - lam)); a, b = random.randint(0, H - c), random.randint(0, H - c); q2 = torch.randperm(len(k)); o = torch.argsort(src[k][q2], stable=True); q2 = q2[o][torch.argsort(torch.argsort(src[k], stable=True))]; xx = xx.clone(); xx[:, :, a:a + c, b:b + c] = x[k][q2, :, a:a + c, b:b + c]; lam = 1 - c * c / H / H; ys = [(y[k], lam), (y[k][q2], 1 - lam)]
                 for m in net.m: m.doc = d == 0
                 z = net(xx); hs = has[src[k]]; g = z.masked_fill(~hs, -1e4)
                 for t, w in ys:

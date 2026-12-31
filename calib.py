@@ -24,17 +24,17 @@ def pr(z, t): e = np.exp((z - z.max()) / t); return e / e.sum()
 def rk(P): return np.array([1 + int((z > z[y].max()).sum()) for z, y in P])
 # 현장 사진이 없는 병해충은 점수가 낮게 나오기 쉽다. 두 쪽이 고르게 맞도록 더할 값을 정한다
 def both(d):
-    a = [np.mean(rk([(z + d * bare[np.where(crop == crop[y])[0]], q) for (y, _), (z, q) in zip(G, P)]) == 1) for G, P in PP]; return float(np.average(a, weights=WT[:len(a)])), [round(100 * float(x), 1) for x in a]
-WT = [.7, .3]      # 실제로 찍히는 것은 현장 사진이 많은 주요 병해충이 더 많다고 본다
+    a = [np.array([(r == 1).mean(), (r <= 3).mean()]) for G, P in PP for r in [rk([(z + d * bare[np.where(crop == crop[y])[0]], q) for (y, _), (z, q) in zip(G, P)])]]; return float(np.average([x.mean() for x in a], weights=list(PW.values())[:len(a)])), [round(100 * float(x[0]), 1) for x in a]
+PW = dict(place=.8, new=.2)      # 실제로 찍히는 것은 현장 사진이 많은 주요 병해충이 훨씬 많다고 본다. 1순위와 3순위를 함께 본다
 PP = [(g, prep(g)) for g in (groups('place', 1), groups('new', 1)) if len(g) > 30]; D = np.arange(-4, 6.1, .25); V = [both(d) for d in D]; dl = float(D[int(np.argmax([v[0] for v in V]))]) if len(PP) == 2 else 0.
 print('더할 값', dl, '더하기 전후(처음 보는 장소, 현장 사진 없던 병해충)', V[int(np.argmin(abs(D)))][1] if PP else '', both(dl)[1] if PP else ''); Z = Z + (dl * bare).astype('f4')
 m, Ts, tab = {}, [], {}
 for n in (1, 2, 3, 4):
     G = {k: prep(groups(k, n)) for k in ('place', 'new')}; G = {k: v for k, v in G.items() if len(v) > 30}
     for k, P in G.items(): r = rk(P); m[f'{k}{n}'] = [len(r)] + [round(100 * float((r <= a).mean()), 1) for a in (1, 3, 5)]
-    g = np.geomspace(.2, 6, 90); nll = [np.average([np.mean([-np.log(max(pr(z, t)[y].sum(), 1e-9)) for z, y in P]) for P in G.values()], weights=[dict(place=.7, new=.3)[k] for k in G]) for t in g] if G else [0]
+    g = np.geomspace(.2, 6, 90); nll = [np.average([np.mean([-np.log(max(pr(z, t)[y].sum(), 1e-9)) for z, y in P]) for P in G.values()], weights=[PW[k] for k in G]) for t in g] if G else [0]
     Ts.append(round(float(g[int(np.argmin(nll))]), 3) if G else Ts[-1])
-    a = [(float(pr(z, Ts[-1]).max()), bool(y[int(z.argmax())]), dict(place=.7, new=.3)[k] / len(P)) for k, P in G.items() for z, y in P]; tab[n] = np.array(a, float).reshape(-1, 3)
+    a = [(float(pr(z, Ts[-1]).max()), bool(y[int(z.argmax())]), PW[k] / len(P)) for k, P in G.items() for z, y in P]; tab[n] = np.array(a, float).reshape(-1, 3)
 P = prep(groups('doc', 1)); r = rk(P); m['doc1'] = [len(r)] + [round(100 * float((r <= a).mean()), 1) for a in (1, 3, 5)]
 def prec(a, h): k = a[:, 0] >= h; return (a[k, 1] * a[k, 2]).sum() / max(a[k, 2].sum(), 1e-9), a[k, 2].sum() / a[:, 2].sum()
 al = np.concatenate([tab[1], tab[2]]); hi = next((h for h in np.arange(.5, .96, .05) if prec(al, h)[0] >= .8), .95); hi = round(float(hi), 2)

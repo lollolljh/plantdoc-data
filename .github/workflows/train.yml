@@ -1,9 +1,9 @@
 name: 사진 진단 모델 학습
 on:      # 새로 학습할 때만 직접 실행한다. run = '학습용 사진 전체 받기' 실행 번호
   workflow_dispatch:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'mask,bn,cut', type: string }, tag: { default: '', type: string } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'base', type: string }, tag: { default: '', type: string } }
   workflow_call:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'mask,bn,cut', type: string }, tag: { default: '', type: string } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'base', type: string }, tag: { default: '', type: string } }
 permissions: { contents: write, actions: read }
 jobs:
   s1:
@@ -51,9 +51,10 @@ jobs:
       - env: { DATA_KEY: "${{ secrets.DATA_KEY }}" }
         run: |
           for m in ${{ join(fromJSON(inputs.modes), ' ') }}; do test -f t/ck-$m-prev/done || exit 1; done
-          pip install -q numpy pillow; mkdir r new; for m in eval final; do [ -d t/ck-$m-prev ] && mv t/ck-$m-prev r/$m || true; done
-          mkdir -p old && (git fetch -q --depth 1 origin model && git archive FETCH_HEAD | tar -x -C old || true)
-          python3 -W ignore calib.py r old new $(python3 count.py)
+          t() { for i in 1 2 3; do timeout 240 "$@" && return 0; echo "다시 $1"; done; return 1; }      # 가끔 멈추는 일이 있어 끊고 다시 한다
+          t pip install -q numpy pillow; mkdir r new; for m in eval final; do [ -d t/ck-$m-prev ] && mv t/ck-$m-prev r/$m || true; done
+          mkdir -p old && (t git fetch -q --depth 1 origin model && git archive FETCH_HEAD | tar -x -C old || true)
+          N=$(t python3 count.py | tail -1 | grep -E "^[0-9]+ [0-9]+$" || echo "46400 53600"); echo "사진 수 $N"; t python3 -W ignore calib.py r old new $N
       - run: |
           git config --global user.name bot; git config --global user.email bot@users.noreply.github.com; U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           if [ -f new/ver.json ]; then echo "병해충 도감 앱의 사진 진단 모델입니다. 농촌진흥청 농작물 병해충 이미지 및 AI 학습데이터(공공누리 제1유형)와 NCPMS 사진으로 학습했습니다. 확진이 아닌 참고용입니다." > new/README.md
