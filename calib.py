@@ -4,7 +4,7 @@ import collections, datetime, hashlib, json, shutil, sys
 from pathlib import Path
 import numpy as np
 R, OLD, OUT, NS, NI = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
-Z = np.load(R / 'eval/Z.npy').astype('f4'); J = json.load(open(R / 'eval/test.json')); crop = np.array(J['crop']); T = J['T']
+Z = np.load(R / 'eval/Z.npy').astype('f4'); J = json.load(open(R / 'eval/test.json')); crop = np.array(J['crop']); T = J['T']; bare = np.array(J['n1']) == 0; TRIAL = not (R / 'final/cls.json').exists()
 FI = ['net.bin', 'net.json', 'cls.bin', 'cls.json']; rng = np.random.RandomState(0)
 def groups(kind, n):
     """같은 병해충을 같은 곳, 같은 날 찍은 사진 n장 묶음(한 사람이 여러 장 찍은 경우에 가깝게)"""
@@ -22,6 +22,11 @@ def prep(G):
     return P
 def pr(z, t): e = np.exp((z - z.max()) / t); return e / e.sum()
 def rk(P): return np.array([1 + int((z > z[y].max()).sum()) for z, y in P])
+# 현장 사진이 없는 병해충은 점수가 낮게 나오기 쉽다. 두 쪽이 고르게 맞도록 더할 값을 정한다
+def both(d):
+    a = [np.mean(rk([(z + d * bare[np.where(crop == crop[y])[0]], q) for (y, _), (z, q) in zip(G, P)]) == 1) for G, P in PP]; return float(np.mean(a)), [round(100 * float(x), 1) for x in a]
+PP = [(g, prep(g)) for g in (groups('place', 1), groups('new', 1)) if len(g) > 30]; D = np.arange(-1, 6.1, .25); V = [both(d) for d in D]; dl = float(D[int(np.argmax([v[0] for v in V]))]) if len(PP) == 2 else 0.
+print('더할 값', dl, '더하기 전후(처음 보는 장소, 현장 사진 없던 병해충)', V[int(np.argmin(abs(D)))][1] if PP else '', both(dl)[1] if PP else ''); Z = Z + (dl * bare).astype('f4')
 m, Ts, tab = {}, [], {}
 for n in (1, 2, 3, 4):
     G = {k: prep(groups(k, n)) for k in ('place', 'new')}; G = {k: v for k, v in G.items() if len(v) > 30}
@@ -35,8 +40,13 @@ al = np.concatenate([tab[1], tab[2]]); hi = next((h for h in np.arange(.5, .96, 
 print('정확도', json.dumps(m)); print('온도', Ts, '기준', hi)
 for n in (n for n in tab if len(tab[n])):
     a = tab[n]; print(n, '장 표시확률별 실제', [(f'{int(b*100)}~', int(k.sum()), round(100 * float((a[k, 1] * a[k, 2]).sum() / a[k, 2].sum()))) for b in np.arange(.1, 1, .1) for k in [(a[:, 0] >= b) & (a[:, 0] < b + .1 + 1e-9 * (b > .85))] if k.sum() > 9], '기준 이상', [round(100 * float(x)) for x in prec(a, hi)])
-c = json.load(open(R / 'final/cls.json')); c.update(T=Ts, hi=hi, lo=.4); json.dump(c, open(R / 'final/cls.json', 'w'), ensure_ascii=False, separators=(',', ':'))
-old = json.load(open(OLD / 'ver.json')) if (OLD / 'ver.json').exists() else None; key = lambda x: np.mean([x['m'][k][1] for k in ('place1', 'new1', 'doc1') if k in x['m'] and (not old or k in old['m'])])
+if TRIAL: print('시험 학습이라 내보내지 않음'); sys.exit()
+c = json.load(open(R / 'final/cls.json')); b = bytearray((R / 'final/cls.bin').read_bytes()); S = np.frombuffer(b, 'f4', offset=c['so']).reshape(-1, 2).copy(); S[np.array(json.load(open(R / 'final/n1.json'))) == 0, 1] += dl; b[c['so']:] = S.tobytes(); (R / 'final/cls.bin').write_bytes(b)
+c.update(T=Ts, hi=hi, lo=.4); json.dump(c, open(R / 'final/cls.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+old = json.load(open(OLD / 'ver.json')) if (OLD / 'ver.json').exists() else None
+if old and old.get('seed'): old['m'] = json.load(open(R / 'eval/old.json')) if (R / 'eval/old.json').exists() else {}
+if old and not old['m']: old = None
+key = lambda x: np.mean([x['m'][k][1] for k in ('place1', 'new1', 'doc1') if k in x['m'] and (not old or k in old['m'])])
 new = dict(v=int(datetime.datetime.utcnow().strftime('%Y%m%d%H')), day=(datetime.datetime.utcnow() + datetime.timedelta(hours=9)).strftime('%Y-%m-%d'), m=m, n=[NS, NI], crops=len(c['crops']), items=sum(len(x['i']) for x in c['crops'].values()), files={f: [hashlib.sha256((R / 'final' / f).read_bytes()).hexdigest(), (R / 'final' / f).stat().st_size] for f in FI})
 OUT.mkdir(exist_ok=True)
 if old and key(new) < key(old) - 1: 

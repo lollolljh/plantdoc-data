@@ -1,15 +1,15 @@
 name: 사진 진단 모델 학습
 on:      # 새로 학습할 때만 직접 실행한다. run = '학습용 사진 전체 받기' 실행 번호
   workflow_dispatch:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean }, modes: { default: '["eval","final"]', type: string } }
   workflow_call:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean }, modes: { default: '["eval","final"]', type: string } }
 permissions: { contents: write, actions: read }
 jobs:
   s1:
     runs-on: ubuntu-latest
     timeout-minutes: 358
-    strategy: { fail-fast: false, matrix: { mode: [eval, final] } }
+    strategy: { fail-fast: false, matrix: { mode: "${{ fromJSON(inputs.modes) }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     needs: s1
-    strategy: { fail-fast: false, matrix: { mode: [eval, final] } }
+    strategy: { fail-fast: false, matrix: { mode: "${{ fromJSON(inputs.modes) }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     needs: s2
-    strategy: { fail-fast: false, matrix: { mode: [eval, final] } }
+    strategy: { fail-fast: false, matrix: { mode: "${{ fromJSON(inputs.modes) }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 358
     needs: s3
-    strategy: { fail-fast: false, matrix: { mode: [eval, final] } }
+    strategy: { fail-fast: false, matrix: { mode: "${{ fromJSON(inputs.modes) }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
@@ -50,12 +50,12 @@ jobs:
         with: { pattern: "ck-*", path: t }
       - env: { DATA_KEY: "${{ secrets.DATA_KEY }}" }
         run: |
-          test -f t/ck-eval-prev/done && test -f t/ck-final-prev/done
-          pip install -q numpy pillow; mkdir r && mv t/ck-eval-prev r/eval && mv t/ck-final-prev r/final
+          for m in ${{ join(fromJSON(inputs.modes), ' ') }}; do test -f t/ck-$m-prev/done || exit 1; done
+          pip install -q numpy pillow; mkdir r new; for m in eval final; do [ -d t/ck-$m-prev ] && mv t/ck-$m-prev r/$m || true; done
           mkdir -p old && (git fetch -q --depth 1 origin model && git archive FETCH_HEAD | tar -x -C old || true)
           python3 -W ignore calib.py r old new $(python3 count.py)
       - run: |
           git config --global user.name bot; git config --global user.email bot@users.noreply.github.com; U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          echo "병해충 도감 앱의 사진 진단 모델입니다. 농촌진흥청 농작물 병해충 이미지 및 AI 학습데이터(공공누리 제1유형)와 NCPMS 사진으로 학습했습니다. 확진이 아닌 참고용입니다." > new/README.md
-          (cd new && git init -q -b model && git add -A && git commit -qm "모델 $(date -u +%F)" && git push -q -f "$U" model)
+          if [ -f new/ver.json ]; then echo "병해충 도감 앱의 사진 진단 모델입니다. 농촌진흥청 농작물 병해충 이미지 및 AI 학습데이터(공공누리 제1유형)와 NCPMS 사진으로 학습했습니다. 확진이 아닌 참고용입니다." > new/README.md
+          (cd new && git init -q -b model && git add -A && git commit -qm "모델 $(date -u +%F)" && git push -q -f "$U" model); fi
           if [ "${{ inputs.keep }}" = "true" ]; then cd r && git init -q -b tmp && git add -A && git commit -qm "학습 결과" && git push -q -f "$U" tmp; fi

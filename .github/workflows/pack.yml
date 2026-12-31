@@ -2,6 +2,8 @@ name: 받은 사진 보관하기
 on:      # '학습용 사진 전체 받기'를 마친 뒤 한 번만 직접 실행한다
   workflow_dispatch:
     inputs: { run: { required: true, type: string } }
+  workflow_call:
+    inputs: { run: { required: true, type: string } }
 permissions: { contents: write, actions: read }
 jobs:
   pack:

@@ -10,13 +10,13 @@ if not K: sys.exit('중단: DATA_KEY 비밀값이 없습니다')
 P, TH = 500, 16
 def fetch(u, tries, wait):
     for i in range(tries):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'plantdoc-data'}), timeout=90).read()
+        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'plantdoc-data'}), timeout=150).read()
         except Exception as e: err = type(e).__name__ + str(getattr(e, 'code', '')); time.sleep(min(wait * 2 ** i, 60))
     raise RuntimeError(err)
-def api(p, **q): return json.loads(fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q)), 9, 3))['response']['body']
+def api(p, **q): return json.loads(fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q)), 16, 3))['response']['body']
 def grab(r):
     try:
-        t = time.time(); b = fetch(r['IMG_FILE_URL_ADDR'], 4, 2); t1 = time.time() - t; m = Image.open(io.BytesIO(b)); m.draft('RGB', (640, 640)); m = ImageOps.exif_transpose(m).convert('RGB')
+        t = time.time(); b = fetch(r['IMG_FILE_URL_ADDR'], 6, 2); t1 = time.time() - t; m = Image.open(io.BytesIO(b)); m.draft('RGB', (640, 640)); m = ImageOps.exif_transpose(m).convert('RGB')
         s = 256 / min(m.size); m = m.resize((max(256, round(m.width * s)), max(256, round(m.height * s))), Image.BICUBIC, reducing_gap=3); o = io.BytesIO(); m.save(o, 'JPEG', quality=88)
         return o.getvalue(), len(b), t1
     except Exception as e: return str(e)[:60]

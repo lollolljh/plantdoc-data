@@ -106,6 +106,23 @@ class DS(torch.utils.data.Dataset):
         return torch.from_numpy(np.array(m, 'u1')).permute(2, 0, 1), y
 def loader(root, S, size, train, bs, sampler=None): return torch.utils.data.DataLoader(DS(root, S, size, train), bs, sampler=sampler, num_workers=3 if train else 4, persistent_workers=False, prefetch_factor=6, worker_init_fn=lambda i: random.seed(torch.initial_seed() % 2 ** 32))
 
+def appnet(d):
+    """앱에 들어간 모델 파일(net.bin, cls.bin)을 그대로 돌린다. 새 모델과 같은 사진으로 견주기 위해서다."""
+    b = (d / 'net.bin').read_bytes(); L = []
+    for l in json.load(open(d / 'net.json')):
+        k, n = l['k'], int(np.prod(l['k'])); w = np.frombuffer(b, 'i2', n, l['w']).reshape(k).astype('f4') * np.frombuffer(b, 'f4', k[-1], l['c']); w = w[..., None].transpose(2, 3, 0, 1) if l['t'] == 'd' else w.transpose(3, 2, 0, 1)
+        L.append((l['t'], l['s'], l['r'], torch.from_numpy(w.copy()), torch.from_numpy(np.frombuffer(b, 'f4', k[-1], l['b']).copy())))
+    def feat(x):
+        keep = None
+        for t, s, r, w, b in L:
+            if t == 'e': keep = x
+            x = F.conv2d(F.pad(x, (0, 1, 0, 1)) if s == 2 else x, w, b, s, 0 if s == 2 else w.shape[2] // 2, groups=w.shape[0] if t == 'd' else 1)
+            if t != 'p': x = F.relu6(x)
+            if r: x = x + keep
+        return F.normalize(x.mean((2, 3)), dim=1).numpy()
+    j = json.load(open(d / 'cls.json')); c = (d / 'cls.bin').read_bytes(); S = np.frombuffer(c, 'f4', offset=j['so']).reshape(-1, 2); W = np.frombuffer(c, 'i1', j['len']).reshape(-1, 1280) * S[:, :1]
+    return feat, W, S[:, 1], {a: (v['o'], [(x[0], x[1]) for x in v['i']]) for a, v in j['crops'].items()}
+
 def main():
     root, out, mode, mins, total = sys.argv[1], Path(sys.argv[2]), sys.argv[3], float(sys.argv[4]), int(sys.argv[5]); out.mkdir(exist_ok=True, parents=True); t0 = time.time()
     if (out / 'done').exists(): print('이미 끝남'); return
@@ -148,14 +165,23 @@ def main():
             if cap[k] <= 60: T.append(s)
         Z = []
         with torch.inference_mode():
-            for x, _ in loader(root, T, 224, False, 64): Z.append(net(mean(x)).numpy().astype('f2'))
+            seed = Path(root) / 'model/ver.json'; old = appnet(seed.parent) if seed.exists() and json.load(open(seed)).get('seed') else None; O = []
+            for x, _ in loader(root, T, 224, False, 64):
+                Z.append(net(mean(x)).numpy().astype('f2'))
+                if old: O.append(old[0](x.float() / 127.5 - 1))
+        if old:                                                      # 지금 앱에 있는 모델을 같은 사진으로 시험(목록에 없는 병해충은 틀린 것으로 친다)
+            O, key, m = np.concatenate(O), list(ix), collections.defaultdict(list)
+            for f, s in zip(O, T):
+                c = key[s[1][0]][0]; o, l = old[3].get(c, (0, [])); y = [i for i, a in enumerate(l) if (c, *a) in {key[q][:3] for q in s[1]}]; z = old[1][o:o + len(l)] @ f + old[2][o:o + len(l)] if l else []
+                m[s[4]].append(1 + int((z > z[y].max()).sum()) if y else 999)
+            m = {k + '1': [len(v)] + [round(100 * float((np.array(v) <= a).mean()), 1) for a in (1, 3, 5)] for k, v in m.items() if k != 'doc'}; json.dump(m, open(out / 'old.json', 'w')); print('결과 지금 앱 모델', m, flush=True)
         import shutil; (out / 'sample').mkdir(exist_ok=True); smp = [i for i, s in enumerate(T) if s[4] in ('place', 'new')][:300]
         for i in smp: shutil.copy(f'{root}/{T[i][0]}', out / f'sample/{i}.jpg')          # 앱 화면 점검용(농진청 제1유형 사진)
         Z = np.concatenate(Z); np.save(out / 'Z.npy', Z); json.dump(dict(T=[[s[0], s[1], s[2], s[3], s[4]] for s in T], crop=crop.tolist(), names=names, n0=[n0[i] for i in range(N)], n1=[n1[i] for i in range(N)]), open(out / 'test.json', 'w'), ensure_ascii=False)
         for u in ('place', 'new', 'doc'):
             R = [1 + int((z[crop == crop[s[1][0]]] > z[s[1]].max()).sum()) for z, s in zip(Z, T) if s[4] == u]
             if R: R = np.array(R); print('결과', u, len(R), '1순위', round(100 * (R == 1).mean(), 1), '3순위', round(100 * (R <= 3).mean(), 1), '5순위', round(100 * (R <= 5).mean(), 1), flush=True)
-    (out / 'done').write_text('1'); os.remove(out / 'ck.pt'); print('끝', flush=True)
+    json.dump([n1[i] for i in range(N)], open(out / 'n1.json', 'w')); (out / 'done').write_text('1'); os.remove(out / 'ck.pt'); print('끝', flush=True)
 
 def export(net, crops, ix, out):
     """앱용: BN을 합치고 16비트로 줄인다"""
