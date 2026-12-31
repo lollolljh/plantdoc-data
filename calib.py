@@ -37,7 +37,8 @@ for n in (1, 2, 3, 4):
     a = [(float(pr(z, Ts[-1]).max()), bool(y[int(z.argmax())]), PW[k] / len(P)) for k, P in G.items() for z, y in P]; tab[n] = np.array(a, float).reshape(-1, 3)
 P = prep(groups('doc', 1)); r = rk(P); m['doc1'] = [len(r)] + [round(100 * float((r <= a).mean()), 1) for a in (1, 3, 5)]
 def prec(a, h): k = a[:, 0] >= h; return (a[k, 1] * a[k, 2]).sum() / max(a[k, 2].sum(), 1e-9), a[k, 2].sum() / a[:, 2].sum()
-al = np.concatenate([tab[1], tab[2]]); hi = next((h for h in np.arange(.5, .96, .05) if prec(al, h)[0] >= .8), .95); hi = round(float(hi), 2)
+al = np.concatenate([tab[1], tab[2]]); hi = next((h for h in np.arange(.7, .96, .05) if prec(al, h)[0] >= .8), .95)      # '확실'은 표시 확률 70% 이상일 때만
+hi = round(float(hi), 2)
 print('정확도', json.dumps(m)); print('온도', Ts, '기준', hi)
 for n in (n for n in tab if len(tab[n])):
     a = tab[n]; print(n, '장 표시확률별 실제', [(f'{int(b*100)}~', int(k.sum()), round(100 * float((a[k, 1] * a[k, 2]).sum() / a[k, 2].sum()))) for b in np.arange(.1, 1, .1) for k in [(a[:, 0] >= b) & (a[:, 0] < b + .1 + 1e-9 * (b > .85))] if k.sum() > 9], '기준 이상', [round(100 * float(x)) for x in prec(a, hi)])

@@ -16,12 +16,12 @@ jobs:
         env: { DATA_KEY: "${{ secrets.DATA_KEY }}", GH_TOKEN: "${{ github.token }}" }
         run: |
           for w in collect.yml update.yml; do gh workflow enable $w || true; done      # 두 달 동안 조용하면 예약이 꺼지는 것을 막는다
-          pip install -q pillow; N=$(python3 count.py); gh release download photos-v1 -p known.json.gz
+          pip install -q pillow; N=$(timeout 240 python3 count.py || timeout 240 python3 count.py); gh release download photos-v1 -p known.json.gz
           curl -sfL -o ver.json "https://raw.githubusercontent.com/${{ github.repository }}/model/ver.json" || echo '{"n":[0,0]}' > ver.json
           python3 - $N <<'P' >> "$GITHUB_OUTPUT"
           import gzip, json, sys
           n = [int(x) for x in sys.argv[1:3]]; k = len(json.load(gzip.open('known.json.gz', 'rt'))); o = json.load(open('ver.json'))['n']
-          go = '${{ inputs.force }}' == 'true' or n != o or k < .99 * sum(n)
+          go = '${{ inputs.force }}' == 'true' or n != o or k < .98 * sum(n)
           print('개방된 사진', n, '지난번', o, '받아 둔 것', k, '다시 학습', go, file=sys.stderr); print('go=' + str(go).lower())
           P
   photos:
@@ -52,5 +52,5 @@ jobs:
   train:
     needs: get
     uses: ./.github/workflows/train.yml
-    with: { run: "${{ github.run_id }}", rel: true, keep: false }
+    with: { run: "${{ github.run_id }}", rel: true, keep: false, opt: "site,low" }
     secrets: inherit
