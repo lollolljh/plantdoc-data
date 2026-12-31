@@ -1,5 +1,5 @@
 name: 학습 한 토막
-inputs: { rel: { default: 'false' }, mode: { required: true }, stage: { required: true }, run: { required: true }, total: { required: true }, token: { required: true } }
+inputs: { opt: { default: 'mask,bn,cut' }, rel: { default: 'false' }, mode: { required: true }, stage: { required: true }, run: { required: true }, total: { required: true }, token: { required: true } }
 runs:
   using: composite
   steps:
@@ -15,15 +15,16 @@ runs:
       with: { pattern: "${{ inputs.rel == 'true' && 'doc' || '*' }}", path: dl, run-id: "${{ inputs.run }}", github-token: "${{ inputs.token }}" }
     - if: steps.s.outputs.skip == '0'
       shell: bash
-      env: { GH_TOKEN: "${{ inputs.token }}" }
+      env: { GH_TOKEN: "${{ inputs.token }}", OPT: "${{ inputs.opt }}" }
       run: |
         if [ "${{ inputs.rel }}" = "true" ]; then mkdir -p dl/rel && gh release download photos-v1 -R "${{ github.repository }}" -p 'part-*.tar' -D dl/rel; fi
         mkdir -p root && for t in dl/*/*.tar; do n=$(basename "$t" .tar); mkdir -p "root/$n" && tar -xf "$t" -C "root/$n" && rm "$t"; done
         git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" root/data
         git clone -q --depth 1 -b model "https://github.com/${{ github.repository }}.git" root/model || true
         curl -sfL -o root/photos.json "https://raw.githubusercontent.com/${{ github.repository }}/photos/photos.json"
-        curl -sfL -o mbv2.h5 https://github.com/JonathanCMitchell/mobilenet_v2_keras/releases/download/v1.1/mobilenet_v2_weights_tf_dim_ordering_tf_kernels_1.0_224_no_top.h5
-        echo "f8aff69536bd77a692c594f559c798c19bf7f3f36668fc9fa00b21c6aab4797c  mbv2.h5" | sha256sum -c
+        case "$OPT" in *w14*) V=1.4; H=4160f1612437b83531b0e6464d64a98d6cff0f8eda68c01c7ce6e74be12c034b;; *) V=1.0; H=f8aff69536bd77a692c594f559c798c19bf7f3f36668fc9fa00b21c6aab4797c;; esac
+        curl -sfL -o mbv2.h5 https://github.com/JonathanCMitchell/mobilenet_v2_keras/releases/download/v1.1/mobilenet_v2_weights_tf_dim_ordering_tf_kernels_${V}_224_no_top.h5
+        echo "$H  mbv2.h5" | sha256sum -c
         pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q keras h5py pillow numpy
         ls root; python3 finetune.py root out ${{ inputs.mode }} 315 ${{ inputs.total }}
     - uses: actions/upload-artifact@v4

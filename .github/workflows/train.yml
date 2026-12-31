@@ -1,9 +1,9 @@
 name: 사진 진단 모델 학습
 on:      # 새로 학습할 때만 직접 실행한다. run = '학습용 사진 전체 받기' 실행 번호
   workflow_dispatch:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean }, modes: { default: '["eval","final"]', type: string } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: true, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'mask,bn,cut', type: string }, tag: { default: '', type: string } }
   workflow_call:
-    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean }, modes: { default: '["eval","final"]', type: string } }
+    inputs: { run: { required: true, type: string }, total: { default: '900000', type: string }, rel: { default: false, type: boolean }, keep: { default: false, type: boolean }, modes: { default: '["eval","final"]', type: string }, opt: { default: 'mask,bn,cut', type: string }, tag: { default: '', type: string } }
 permissions: { contents: write, actions: read }
 jobs:
   s1:
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
-        with: { mode: "${{ matrix.mode }}", stage: "1", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
+        with: { mode: "${{ matrix.mode }}", stage: "1", opt: "${{ inputs.opt }}", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
   s2:
     runs-on: ubuntu-latest
     timeout-minutes: 358
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
-        with: { mode: "${{ matrix.mode }}", stage: "2", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
+        with: { mode: "${{ matrix.mode }}", stage: "2", opt: "${{ inputs.opt }}", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
   s3:
     runs-on: ubuntu-latest
     timeout-minutes: 358
@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
-        with: { mode: "${{ matrix.mode }}", stage: "3", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
+        with: { mode: "${{ matrix.mode }}", stage: "3", opt: "${{ inputs.opt }}", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
   s4:
     runs-on: ubuntu-latest
     timeout-minutes: 358
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/train
-        with: { mode: "${{ matrix.mode }}", stage: "4", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
+        with: { mode: "${{ matrix.mode }}", stage: "4", opt: "${{ inputs.opt }}", rel: "${{ inputs.rel }}", run: "${{ inputs.run }}", total: "${{ inputs.total }}", token: "${{ github.token }}" }
   publish:
     needs: s4
     runs-on: ubuntu-latest
@@ -58,4 +58,4 @@ jobs:
           git config --global user.name bot; git config --global user.email bot@users.noreply.github.com; U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           if [ -f new/ver.json ]; then echo "병해충 도감 앱의 사진 진단 모델입니다. 농촌진흥청 농작물 병해충 이미지 및 AI 학습데이터(공공누리 제1유형)와 NCPMS 사진으로 학습했습니다. 확진이 아닌 참고용입니다." > new/README.md
           (cd new && git init -q -b model && git add -A && git commit -qm "모델 $(date -u +%F)" && git push -q -f "$U" model); fi
-          if [ "${{ inputs.keep }}" = "true" ]; then cd r && git init -q -b tmp && git add -A && git commit -qm "학습 결과" && git push -q -f "$U" tmp; fi
+          if [ "${{ inputs.keep }}" = "true" ]; then cd r && git init -q -b "tmp${{ inputs.tag }}" && git add -A && git commit -qm "학습 결과" && git push -q -f "$U" "tmp${{ inputs.tag }}"; fi

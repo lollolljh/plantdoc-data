@@ -8,24 +8,30 @@ import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 CFG = [(1, 16, 1, 1), (6, 24, 2, 2), (6, 32, 3, 2), (6, 64, 4, 2), (6, 96, 3, 1), (6, 160, 3, 2), (6, 320, 1, 1)]
 MINP, MINI, SC = 4, 5, 20.
+# 학습 방법(환경변수 OPT, 쉼표로): mask 그 출처에 사진이 있는 항목끼리만 겨루게 한다 / bn 출처마다 정규화 통계를 따로 둔다 / cut 두 사진을 잘라 붙여 외우지 못하게 한다 / w14 폭 1.4배 모델
+OPT = set(os.environ.get('OPT', 'mask,bn,cut').split(',')); WID = 1.4 if 'w14' in OPT else 1.
+def ch(c): v = max(8, int(c * WID + 4) // 8 * 8); return v + 8 if v < .9 * c * WID else v
+FD = 1792 if WID > 1 else 1280
 h = lambda s: int(hashlib.md5(s.encode()).hexdigest()[:8], 16) / 2 ** 32
 
 class CB(nn.Module):
     def __init__(s, i, o, k, st, g=1, act=True):
-        super().__init__(); s.st, s.act = st, act; s.c = nn.Conv2d(i, o, k, st, 0 if st == 2 else k // 2, groups=g, bias=False); s.b = nn.BatchNorm2d(o, eps=1e-3, momentum=.01)
+        super().__init__(); s.st, s.act = st, act; s.c = nn.Conv2d(i, o, k, st, 0 if st == 2 else k // 2, groups=g, bias=False); s.b = nn.BatchNorm2d(o, eps=1e-3, momentum=.01); s.doc = False
+        if 'bn' in OPT: s.register_buffer('m0', torch.zeros(o)); s.register_buffer('v0', torch.ones(o))      # 도감 사진용 통계(앱에는 현장 사진용만 쓴다)
     def forward(s, x):
         if s.st == 2: x = F.pad(x, (0, 1, 0, 1))          # Keras와 같은 여백
-        x = s.b(s.c(x)); return F.relu6(x) if s.act else x
+        x = s.c(x); x = F.batch_norm(x, s.m0, s.v0, s.b.weight, s.b.bias, True, .01, 1e-3) if s.doc and s.training and 'bn' in OPT else s.b(x); return F.relu6(x) if s.act else x
 class Net(nn.Module):
     def __init__(s, n):
-        super().__init__(); L = [('c', CB(3, 32, 3, 2), 0)]; i = 32
+        super().__init__(); L = [('c', CB(3, ch(32), 3, 2), 0)]; i = ch(32)
         for t, c, r, st in CFG:
+            c = ch(c)
             for k in range(r):
                 q = st if k == 0 else 1
                 if t != 1: L.append(('e', CB(i, i * t, 1, 1), 0))
                 L += [('d', CB(i * t, i * t, 3, q, i * t), 0), ('p', CB(i * t, c, 1, 1, act=False), int(q == 1 and i == c))]; i = c
-        L.append(('e', CB(i, 1280, 1, 1), 0)); s.t = [a for a, _, _ in L]; s.r = [a for _, _, a in L]; s.m = nn.ModuleList(a for _, a, _ in L)
-        s.W = nn.Parameter(torch.randn(n, 1280) * .01); s.B = nn.Parameter(torch.zeros(n)); s.drop = nn.Dropout(.2)
+        L.append(('e', CB(i, FD, 1, 1), 0)); s.t = [a for a, _, _ in L]; s.r = [a for _, _, a in L]; s.m = nn.ModuleList(a for _, a, _ in L)
+        s.W = nn.Parameter(torch.randn(n, FD) * .01); s.B = nn.Parameter(torch.zeros(n)); s.drop = nn.Dropout(.2)
     def feat(s, x):
         keep = None
         for t, r, m in zip(s.t, s.r, s.m):
@@ -37,7 +43,7 @@ class Net(nn.Module):
 
 def from_keras(net, path):
     os.environ['KERAS_BACKEND'] = 'torch'; import keras
-    m = keras.applications.MobileNetV2(include_top=False, pooling='avg', input_shape=(224, 224, 3), weights=path); L = {l.name: l for l in m.layers}
+    m = keras.applications.MobileNetV2(alpha=WID, include_top=False, pooling='avg', input_shape=(224, 224, 3), weights=path); L = {l.name: l for l in m.layers}
     nm = [('Conv1', 'bn_Conv1'), ('expanded_conv_depthwise',) * 2, ('expanded_conv_project',) * 2]; nm = [nm[0]] + [(a, a + '_BN') for a, _ in nm[1:]]
     for b in range(1, 17): nm += [(f'block_{b}_{x}', f'block_{b}_{x}_BN') for x in ('expand', 'depthwise', 'project')]
     nm.append(('Conv_1', 'Conv_1_bn'))
@@ -45,6 +51,7 @@ def from_keras(net, path):
         k = np.asarray(L[a].get_weights()[0]); g, be, mu, va = L[b].get_weights(); k = k.transpose(2, 3, 0, 1) if t == 'd' else k.transpose(3, 2, 0, 1)
         with torch.no_grad():
             for p, v in ((c.c.weight, k), (c.b.weight, g), (c.b.bias, be), (c.b.running_mean, mu), (c.b.running_var, va)): p.copy_(torch.from_numpy(np.array(v)))
+            if 'bn' in OPT: c.m0.copy_(c.b.running_mean); c.v0.copy_(c.b.running_var)
     return m
 
 def samples(root, mode):
@@ -103,7 +110,7 @@ class DS(torch.utils.data.Dataset):
                 k = np.array([random.uniform(.88, 1.12) for _ in range(3)], 'f4'); m = Image.fromarray(np.clip(np.asarray(m) * k, 0, 255).astype('u1'))
             if random.random() < .15: m = m.filter(ImageFilter.GaussianBlur(random.uniform(.4, 1.6)))
             if random.random() < .25: b = io.BytesIO(); m.save(b, 'JPEG', quality=random.randint(35, 80)); m = Image.open(b).convert('RGB')
-        return torch.from_numpy(np.array(m, 'u1')).permute(2, 0, 1), y
+        return torch.from_numpy(np.array(m, 'u1')).permute(2, 0, 1), y, s.S[i][2]
 def seedw(i): random.seed(torch.initial_seed() % 2 ** 32)
 def loader(root, S, size, train, bs, sampler=None): return torch.utils.data.DataLoader(DS(root, S, size, train), bs, sampler=sampler, num_workers=3 if train else 4, persistent_workers=False, prefetch_factor=6, worker_init_fn=seedw, multiprocessing_context='fork')
 
@@ -136,6 +143,7 @@ def main():
         for y in s[1]: a, b = n0[y], n1[y]; share = (b if s[2] else a) ** .5 / (a ** .5 + b ** .5); w += (a + b) ** .45 * share / (b if s[2] else a)
         return w
     W = torch.tensor([wt(s) for s in tr], dtype=torch.double); mask = torch.from_numpy(crop[:, None] == crop[None])
+    has = torch.tensor([[n[i] > 0 or 'mask' not in OPT for i in range(N)] for n in (n0, n1)]); print('방법', sorted(OPT), flush=True)
     torch.manual_seed(0); net = Net(N); from_keras(net, 'mbv2.h5'); net = net.to(memory_format=torch.channels_last)
     ema = {k: v.clone() for k, v in net.state_dict().items()}; bs = 64
     nd = [p for n, p in net.named_parameters() if p.ndim == 1]; bk = [p for n, p in net.named_parameters() if p.ndim > 1 and n != 'W']
@@ -146,19 +154,32 @@ def main():
     while done < total and time.time() - t0 < mins * 60:
         q = done / total; size = 160 if q < .45 else 192 if q < .75 else 224; end = total * (.45 if q < .45 else .75 if q < .75 else 1); n = int(min(end - done, 20000)); n = max(bs, n - n % bs)
         torch.manual_seed(1000 + done); net.train(); sm = torch.utils.data.WeightedRandomSampler(W, n, True)
-        for x, y in loader(root, tr, size, True, bs, sm):
+        for x, y, src in loader(root, tr, size, True, bs, sm):
             q = min(1, done / total); f = min(1, (done + bs) / 8000) * (.5 + .5 * math.cos(math.pi * q)) + .002
             for g, b in zip(opt.param_groups, base): g['lr'] = b * f
-            z = net(mean(x)); zc = z.masked_fill(~mask[y], -1e4); lp = F.log_softmax(zc, 1); m = mask[y].float(); loss = -(.95 * lp.gather(1, y[:, None])[:, 0] + .05 * (lp * m).sum(1) / m.sum(1)).mean() + .4 * F.cross_entropy(z, y, label_smoothing=.05)
+            x = mean(x); loss = ok = 0.
+            for d in (0, 1) if 'bn' in OPT else (2,):               # 0 도감, 1 현장
+                k = torch.nonzero(src == d)[:, 0] if d < 2 else torch.arange(len(y))
+                if len(k) < 4: continue
+                xx, ys = x[k], [(y[k], 1.)]
+                if 'cut' in OPT and random.random() < .5:
+                    lam = random.betavariate(1, 1); H = xx.shape[2]; c = int(H * math.sqrt(1 - lam)); a, b = random.randint(0, H - c), random.randint(0, H - c); q2 = torch.randperm(len(k)); xx = xx.clone(); xx[:, :, a:a + c, b:b + c] = x[k][q2, :, a:a + c, b:b + c]; lam = 1 - c * c / H / H; ys = [(y[k], lam), (y[k][q2], 1 - lam)]
+                for m in net.m: m.doc = d == 0
+                z = net(xx); hs = has[src[k]]; g = z.masked_fill(~hs, -1e4)
+                for t, w in ys:
+                    m = mask[t] & hs; lp = F.log_softmax(z.masked_fill(~m, -1e4), 1); m = m.float()
+                    loss = loss - w * (.95 * lp.gather(1, t[:, None])[:, 0] + .05 * (lp * m).sum(1) / m.sum(1)).sum() + w * .4 * (-.95 * F.log_softmax(g, 1).gather(1, t[:, None])[:, 0] - .05 * (F.log_softmax(g, 1) * hs).sum(1) / hs.sum(1)).sum()
+                    ok += w * (lp.argmax(1) == t).float().sum().item()
+            loss = loss / len(y)
             opt.zero_grad(set_to_none=True); loss.backward(); nn.utils.clip_grad_norm_(net.parameters(), 5.); opt.step(); done += len(y); d = min(.9995, (1 + done / bs) / (10 + done / bs))
             with torch.no_grad():
                 for k, v in net.state_dict().items(): ema[k].lerp_(v, 1 - d) if v.dtype.is_floating_point else ema[k].copy_(v)
-            al[0] += loss.item(); al[1] += (zc.argmax(1) == y).float().mean().item(); al[2] += 1
+            al[0] += loss.item(); al[1] += ok / len(y); al[2] += 1
             if al[2] == 100: print(f'학습 {done}/{total} 크기 {size} 손실 {al[0]/100:.3f} 맞음 {al[1]:.1f}% 초당 {6400/(time.time()-last):.0f}장 {(time.time()-t0)/60:.0f}분', flush=True); al = [0., 0., 0]; last = time.time()
             if time.time() - t0 > mins * 60: break
         torch.save(dict(N=N, total=total, net=net.state_dict(), ema=ema, opt=opt.state_dict(), done=done), out / 'ck.pt')
     if done < total: print('다음 작업에서 이어 감', done, flush=True); return
-    net.load_state_dict(ema); net.eval(); export(net, crops, ix, out)
+    net.load_state_dict(ema); net.eval(); [setattr(m, 'doc', False) for m in net.m]; export(net, crops, ix, out)
     if mode == 'eval':
         te = [s for s in S if s[4] != 'tr']; random.Random(1).shuffle(te); cap = collections.Counter(); T = []
         for s in te:
@@ -167,7 +188,7 @@ def main():
         Z = []
         with torch.inference_mode():
             seed = Path(root) / 'model/ver.json'; old = appnet(seed.parent) if seed.exists() and json.load(open(seed)).get('seed') else None; O = []
-            for x, _ in loader(root, T, 224, False, 64):
+            for x, _, _ in loader(root, T, 224, False, 64):
                 Z.append(net(mean(x)).numpy().astype('f2'))
                 if old: O.append(old[0](x.float() / 127.5 - 1))
         if old:                                                      # 지금 앱에 있는 모델을 같은 사진으로 시험(목록에 없는 병해충은 틀린 것으로 친다)
@@ -197,5 +218,5 @@ def export(net, crops, ix, out):
     (out / 'net.bin').write_bytes(buf); json.dump(meta, open(out / 'net.json', 'w'))
     W, B = SC * net.W.detach().numpy(), net.B.detach().numpy(); s = np.abs(W).max(1) / 127; b = np.round(W / s[:, None]).astype('i1').tobytes(); n = len(b); b += b'\0' * (-n % 4); o = 0; C = {}
     for c, l in crops.items(): C[c] = dict(o=o, i=[list(t[1:]) for t in l]); o += len(l)
-    (out / 'cls.bin').write_bytes(b + np.stack([s, B], 1).astype('f4').tobytes()); json.dump(dict(v=2, len=n, so=len(b), T=[1, 1, 1, 1], hi=.7, lo=.4, crops=C), open(out / 'cls.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    (out / 'cls.bin').write_bytes(b + np.stack([s, B], 1).astype('f4').tobytes()); json.dump(dict(v=2, dim=FD, len=n, so=len(b), T=[1, 1, 1, 1], hi=.7, lo=.4, crops=C), open(out / 'cls.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 if __name__ == '__main__': main()

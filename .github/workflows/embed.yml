@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: git push origin --delete tmp
+      - run: for b in $(git ls-remote --heads origin 'tmp*' | sed 's#.*refs/heads/##'); do git push origin --delete "$b"; done
   embed:
     if: ${{ !inputs.clean }}
     runs-on: ubuntu-latest
