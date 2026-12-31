@@ -2,9 +2,9 @@
 사용: pack.py 부분폴더들의_부모 known.json.gz(있으면 이어 씀)"""
 import concurrent.futures as cf, glob, gzip, json, os, sys
 from pathlib import Path
-sys.argv = [sys.argv[0], '/tmp/x', '0', '1'] + sys.argv[1:]
+sys.argv = [sys.argv[0], '/tmp/x', '0', '1', '0'] + sys.argv[1:]
 from fetch import api, P
-root, kn = Path(sys.argv[4]), Path(sys.argv[5]); known = set(json.load(gzip.open(kn, 'rt'))) if kn.exists() else set(); rows, miss = {}, 0
+root, kn = Path(sys.argv[5]), Path(sys.argv[6]); known = set(json.load(gzip.open(kn, 'rt'))) if kn.exists() else set(); rows, miss = {}, 0
 for d in sorted(root.glob('part-*')):
     for l in open(d / 'meta.jsonl'): r = json.loads(l); rows[r['f']] = r
 if any('o' not in r for r in rows.values()):
