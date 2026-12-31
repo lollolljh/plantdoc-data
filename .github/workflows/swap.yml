@@ -1,0 +1,19 @@
+name: 채우기가 끝나면 본 학습을 고른 방법으로 바꿔 시작
+on:      # 이미 시작된 첫 회 실행은 예전 방법으로 학습하므로, 사진 채우기까지만 쓰고 학습은 새로 시작한다
+  workflow_dispatch:
+    inputs: { run: { required: true, type: string }, opt: { default: 'base', type: string }, total: { default: '900000', type: string } }
+permissions: { actions: write, contents: read }
+jobs:
+  swap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env: { GH_TOKEN: "${{ github.token }}", R: "repos/${{ github.repository }}/actions" }
+    steps:
+      - run: |
+          while true; do
+            s=$(gh api "$R/runs/${{ inputs.run }}/jobs?per_page=100" --jq '.jobs[]|select(.name=="known")|.status+"/"+(.conclusion//"")' || true); echo "$(date -u +%T) known=$s"
+            case "$s" in completed/success) break;; completed/*) echo "사진 정리가 실패했습니다"; exit 1;; esac
+            sleep 60
+          done
+          gh api -X POST "$R/runs/${{ inputs.run }}/cancel" || true
+          for i in 1 2 3 4 5; do gh api -X POST "$R/workflows/train.yml/dispatches" -f ref=main -f 'inputs[run]=52854344610' -f 'inputs[rel]=true' -f 'inputs[total]=${{ inputs.total }}' -f 'inputs[opt]=${{ inputs.opt }}' && exit 0; sleep 20; done; exit 1
