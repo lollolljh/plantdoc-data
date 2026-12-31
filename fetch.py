@@ -13,7 +13,16 @@ def fetch(u, tries, wait):
         try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'plantdoc-data'}), timeout=150).read()
         except Exception as e: err = type(e).__name__ + str(getattr(e, 'code', '')); time.sleep(min(wait * 2 ** i, 60))
     raise RuntimeError(err)
-def api(p, **q): return json.loads(fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q)), 16, 3))['response']['body']
+def api(p, **q):
+    """목록을 묻는다. 정상 답이 아니면 까닭을 적고 기다렸다가 다시 묻는다."""
+    for k in range(9):
+        b = fetch(f'https://apis.data.go.kr/1390000/{p}?' + urllib.parse.urlencode(dict(serviceKey=K, dataType='JSON', **q)), 16, 3)
+        try: return json.loads(b)['response']['body']
+        except Exception:
+            m = b.decode('utf-8', 'replace').replace(K, '(키)')[:300]; print('목록 오류', p, q, m, flush=True)
+            if 'LIMITED' in m: break
+            time.sleep(min(10 * 2 ** k, 120))
+    raise RuntimeError('목록을 받지 못함: ' + m[:160])
 def grab(r):
     try:
         t = time.time(); b = fetch(r['IMG_FILE_URL_ADDR'], 6, 2); t1 = time.time() - t; m = Image.open(io.BytesIO(b)); m.draft('RGB', (640, 640)); m = ImageOps.exif_transpose(m).convert('RGB')

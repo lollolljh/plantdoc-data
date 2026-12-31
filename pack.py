@@ -10,7 +10,7 @@ for d in sorted(root.glob('part-*')):
 if any('o' not in r for r in rows.values()):
     for y, p, a in (('s', 'pestapi_2_1/disease_images', 'CROP_DSS'), ('i', 'pestapi_2_2/pest_images', 'CROP_PEST')):
         n = api(p, pageNo=1, numOfRows=1)['totalCount']
-        with cf.ThreadPoolExecutor(4) as ex:
+        with cf.ThreadPoolExecutor(2) as ex:
             for i, b in enumerate(ex.map(lambda i: api(p, pageNo=i, numOfRows=P)['items']['item'], range(1, (n + P - 1) // P + 1)), 1):
                 for j, x in enumerate(b):
                     r = rows.get(f'p/{y}{i:03d}_{j:03d}.jpg')
