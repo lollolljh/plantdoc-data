@@ -104,7 +104,8 @@ class DS(torch.utils.data.Dataset):
             if random.random() < .15: m = m.filter(ImageFilter.GaussianBlur(random.uniform(.4, 1.6)))
             if random.random() < .25: b = io.BytesIO(); m.save(b, 'JPEG', quality=random.randint(35, 80)); m = Image.open(b).convert('RGB')
         return torch.from_numpy(np.array(m, 'u1')).permute(2, 0, 1), y
-def loader(root, S, size, train, bs, sampler=None): return torch.utils.data.DataLoader(DS(root, S, size, train), bs, sampler=sampler, num_workers=3 if train else 4, persistent_workers=False, prefetch_factor=6, worker_init_fn=lambda i: random.seed(torch.initial_seed() % 2 ** 32))
+def seedw(i): random.seed(torch.initial_seed() % 2 ** 32)
+def loader(root, S, size, train, bs, sampler=None): return torch.utils.data.DataLoader(DS(root, S, size, train), bs, sampler=sampler, num_workers=3 if train else 4, persistent_workers=False, prefetch_factor=6, worker_init_fn=seedw, multiprocessing_context='fork')
 
 def appnet(d):
     """앱에 들어간 모델 파일(net.bin, cls.bin)을 그대로 돌린다. 새 모델과 같은 사진으로 견주기 위해서다."""
