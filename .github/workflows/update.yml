@@ -54,5 +54,5 @@ jobs:
   train:
     needs: get
     uses: ./.github/workflows/train.yml
-    with: { run: "${{ github.run_id }}", rel: true, keep: false, opt: "site,low" }
+    with: { run: "${{ github.run_id }}", rel: true, keep: false, opt: "kd,site,low" }
     secrets: inherit

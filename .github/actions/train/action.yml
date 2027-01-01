@@ -22,7 +22,7 @@ runs:
         git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" root/data
         git clone -q --depth 1 -b model "https://github.com/${{ github.repository }}.git" root/model || true
         curl -sfL -o root/photos.json "https://raw.githubusercontent.com/${{ github.repository }}/photos/photos.json"
-        case "$OPT" in *kd*) mkdir -p root/teach; for b in tmp tmp-21; do git clone -q --depth 1 -b $b "https://github.com/${{ github.repository }}.git" t_$b && cp -r t_$b/${{ inputs.mode }} root/teach/$b; done;; esac      # 먼저 배운 두 모델
+        case "$OPT" in *kd*) mkdir -p root/teach; git clone -q --depth 1 -b teach "https://github.com/${{ github.repository }}.git" t_; for b in t_/*/; do cp -r $b${{ inputs.mode }} root/teach/$(basename $b); done;; esac      # 먼저 배운 두 모델
         case "$OPT" in *w14*) V=1.4; H=4160f1612437b83531b0e6464d64a98d6cff0f8eda68c01c7ce6e74be12c034b;; *) V=1.0; H=f8aff69536bd77a692c594f559c798c19bf7f3f36668fc9fa00b21c6aab4797c;; esac
         curl -sfL -o mbv2.h5 https://github.com/JonathanCMitchell/mobilenet_v2_keras/releases/download/v1.1/mobilenet_v2_weights_tf_dim_ordering_tf_kernels_${V}_224_no_top.h5
         echo "$H  mbv2.h5" | sha256sum -c

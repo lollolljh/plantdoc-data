@@ -48,7 +48,7 @@ c.update(T=Ts, hi=hi, lo=.4); json.dump(c, open(R / 'final/cls.json', 'w'), ensu
 old = json.load(open(OLD / 'ver.json')) if (OLD / 'ver.json').exists() else None
 if old and old.get('seed'): old['m'] = {k: v for k, v in json.load(open(R / 'eval/old.json')).items() if k == 'place1'} if (R / 'eval/old.json').exists() else {}
 if old and not old['m']: old = None
-key = lambda x: np.mean([x['m'][k][1] for k in ('place1', 'new1', 'doc1') if k in x['m'] and (not old or k in old['m'])])
+key = lambda x: np.mean([(x['m'][k][1] + x['m'][k][2]) / 2 for k in ('place1', 'new1', 'doc1') if k in x['m'] and (not old or k in old['m'])])
 new = dict(v=int(datetime.datetime.utcnow().strftime('%Y%m%d%H')), day=(datetime.datetime.utcnow() + datetime.timedelta(hours=9)).strftime('%Y-%m-%d'), m=m, n=[NS, NI], crops=len(c['crops']), items=sum(len(x['i']) for x in c['crops'].values()), files={f: [hashlib.sha256((R / 'final' / f).read_bytes()).hexdigest(), (R / 'final' / f).stat().st_size] for f in FI})
 OUT.mkdir(exist_ok=True)
 if old and key(new) < key(old) - 1: 

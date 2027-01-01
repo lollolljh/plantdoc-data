@@ -10,7 +10,8 @@ CFG = [(1, 16, 1, 1), (6, 24, 2, 2), (6, 32, 3, 2), (6, 64, 4, 2), (6, 96, 3, 1)
 MINP, MINI, SC = 4, 5, 20.
 # 학습 방법(환경변수 OPT, 쉼표로): mask 그 출처에 사진이 있는 항목끼리만 겨루게 한다 / bn 출처마다 정규화 통계를 따로 둔다 / cut 두 사진을 잘라 붙여 외우지 못하게 한다 / w14 폭 1.4배 모델 / site 같은 곳·같은 날 사진이 많아도 덜 되풀이한다 / kd 먼저 배운 모델들(root/teach/*)의 합친 답을 함께 배운다(앱은 그대로 모델 하나) / low 이미 배운 것을 덜 흔들게 머리부터 가르치고 천천히 고친다
 # 견준 결과(5만4천 장, 40만 장 학습, 처음 보는 장소 1순위): base 66.9, mask 62.7, mask+bn+cut 56.0 → 기본은 base
-OPT = set(os.environ.get('OPT', 'base').split(',')); WID = 1.4 if 'w14' in OPT else 1.
+# 전체 사진(9만8천 장), 90만 장 학습, 처음 보는 장소 1/3순위: base 69.6/83.8, site+low 71.4/85.2, w14 71.7/86.8, kd+site+low 71.8/88.3 → 매주 갱신은 kd,site,low
+OPT = set(os.environ.get('OPT', 'site,low').split(',')); WID = 1.4 if 'w14' in OPT else 1.
 def ch(c): v = max(8, int(c * WID + 4) // 8 * 8); return v + 8 if v < .9 * c * WID else v
 FD = 1792 if WID > 1 else 1280
 h = lambda s: int(hashlib.md5(s.encode()).hexdigest()[:8], 16) / 2 ** 32
@@ -148,9 +149,9 @@ def main():
     W = torch.tensor([wt(s) for s in tr], dtype=torch.double); mask = torch.from_numpy(crop[:, None] == crop[None])
     has = torch.tensor([[n[i] > 0 or 'mask' not in OPT for i in range(N)] for n in (n0, n1)]); print('방법', sorted(OPT), flush=True)
     torch.manual_seed(0); net = Net(N); from_keras(net, 'mbv2.h5'); net = net.to(memory_format=torch.channels_last)
-    ema = {k: v.clone() for k, v in net.state_dict().items()}; bs = 64; teach = []
+    ema = {k: v.clone() for k, v in net.state_dict().items()}; bs = 64; teach = []; kn = torch.ones(N, dtype=torch.bool)      # kn 가르칠 모델이 아는 항목(나중에 새로 생긴 병해충은 정답만으로 배운다)
     for p in sorted(Path(root).glob('teach/*')) if 'kd' in OPT else []:
-        f, w, b, c = appnet(p); at = {(a, *k): o + i for a, (o, l) in c.items() for i, k in enumerate(l)}; j = [at[t[:3]] for t in ix]; teach.append((f, torch.from_numpy(w[j].astype('f4')), torch.from_numpy(b[j].copy()))); print('가르칠 모델', p.name, w.shape, flush=True)
+        f, w, b, c = appnet(p); at = {(a, *k): o + i for a, (o, l) in c.items() for i, k in enumerate(l)}; j = [at.get(t[:3], 0) for t in ix]; kn &= torch.tensor([t[:3] in at for t in ix]); teach.append((f, torch.from_numpy(w[j].astype('f4')), torch.from_numpy(b[j].copy()))); print('가르칠 모델', p.name, w.shape, '모르는 항목', int((~kn).sum()), flush=True)
     assert teach or 'kd' not in OPT, '가르칠 모델이 없음'
     nd = [p for n, p in net.named_parameters() if p.ndim == 1]; bk = [p for n, p in net.named_parameters() if p.ndim > 1 and n != 'W']
     opt = torch.optim.AdamW([dict(params=bk, lr=6e-4, weight_decay=.03), dict(params=nd, lr=6e-4, weight_decay=0), dict(params=[net.W], lr=3e-3, weight_decay=.01)]); base = [g['lr'] for g in opt.param_groups]; done = 0
@@ -177,9 +178,9 @@ def main():
                     loss = loss - w * (.95 * lp.gather(1, t[:, None])[:, 0] + .05 * (lp * m).sum(1) / m.sum(1)).sum() + w * .4 * (-.95 * F.log_softmax(g, 1).gather(1, t[:, None])[:, 0] - .05 * (F.log_softmax(g, 1) * hs).sum(1) / hs.sum(1)).sum()
                     ok += w * (lp.argmax(1) == t).float().sum().item()
             if teach:                                                # 정답 30%, 먼저 배운 모델들의 답 70%
-                m = ~mask[y]; hard = F.cross_entropy(z.masked_fill(m, -1e4), y, reduction='sum')
+                s = kn[y].float(); hard = (F.cross_entropy(z.masked_fill(~mask[y], -1e4), y, reduction='none') * s).sum(); m = ~mask[y] | ~kn
                 with torch.no_grad(): t = sum(F.log_softmax((torch.from_numpy(f(x if size == 224 else F.interpolate(x, 224, mode='bilinear', align_corners=False))) @ w.T + b).masked_fill(m, -1e4), 1) for f, w, b in teach) / len(teach); t = F.softmax(t.masked_fill(m, -1e4) / 2, 1)
-                loss = loss - .7 * hard - .7 * 4 * (t * F.log_softmax(z.masked_fill(m, -1e4) / 2, 1)).sum()
+                loss = loss - .7 * hard - .7 * 4 * ((t * F.log_softmax(z.masked_fill(m, -1e4) / 2, 1)).sum(1) * s).sum()
             loss = loss / len(y)
             opt.zero_grad(set_to_none=True); loss.backward(); nn.utils.clip_grad_norm_(net.parameters(), 5.); opt.step(); done += len(y); d = min(.9995, (1 + done / bs) / (10 + done / bs))
             with torch.no_grad():
