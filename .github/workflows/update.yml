@@ -16,7 +16,9 @@ jobs:
         env: { DATA_KEY: "${{ secrets.DATA_KEY }}", GH_TOKEN: "${{ github.token }}" }
         run: |
           for w in collect.yml update.yml; do gh workflow enable $w || true; done      # 두 달 동안 조용하면 예약이 꺼지는 것을 막는다
-          pip install -q pillow; N=$(timeout 240 python3 count.py || timeout 240 python3 count.py); gh release download photos-v1 -p known.json.gz
+          pip install -q pillow; N=$(timeout 3000 python3 count.py | tail -1 | grep -E '^[0-9]+ [0-9]+$' || true)
+          if [ -z "$N" ]; then echo "개방 서버가 답하지 않아 이번 주는 건너뜀"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          gh release download photos-v1 -p known.json.gz
           curl -sfL -o ver.json "https://raw.githubusercontent.com/${{ github.repository }}/model/ver.json" || echo '{"n":[0,0]}' > ver.json
           python3 - $N <<'P' >> "$GITHUB_OUTPUT"
           import gzip, json, sys
